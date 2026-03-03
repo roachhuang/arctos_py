@@ -55,7 +55,7 @@ plt.show()
 # create the point cloud from images and camera intrisic params
 intrinsics = o3d.camera.PinholeCameraIntrinsic(width, height, fx, fy, cx, cy)
 
-# compare the difference btw these 2 pcd 
+# compare the difference btw these 2 pcd
 pcd = o3d.geometry.PointCloud.create_from_rgbd_image(rgbd_image, intrinsics)
 #pcd = o3d.geometry.PointCloud.create_from_depth_image(o3d.geometry.Image(depth_raw), intrinsics)
 # flip it, otherwise the pcd will be upside down

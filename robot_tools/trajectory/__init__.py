@@ -11,5 +11,5 @@ from .traj_plan_lfpb import plan_traj_with_lfpb
 
 __all__ = [
     'TrajectoryPlanner', 'PathOptimizer', 'MotionPatterns',
-    'Interp', 'plan_traj_with_lfpb',  
+    'Interp', 'plan_traj_with_lfpb',
 ]

@@ -35,15 +35,15 @@ def get_coord(x,y):
     ax.button_pressed = b
     return s
 
-def on_move(event):   
+def on_move(event):
     if event.inaxes == ax:
         str_xyz =get_coord(event.xdata, event.ydata).rstrip()
         list_xyz =str_xyz.split(',')
-        num_xyz = [float(value) for key, value in [pair.split('=') for pair in list_xyz]]         
+        num_xyz = [float(value) for key, value in [pair.split('=') for pair in list_xyz]]
         print(num_xyz)
-    
+
     # print(f"x: {x:.2f}, y: {y:.2f}, z: {z:.2f}")
-   
+
 #fig.canvas.mpl_connect('motion_notify_event', on_move)
 fig.canvas.callbacks.connect('button_press_event', on_move)
 plt.show()

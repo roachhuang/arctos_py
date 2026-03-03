@@ -35,17 +35,17 @@ T_06 = np.array([[0, -1, 0, 0.5], [1, 0, 0, 0.3], [0, 0, 1, 0.7], [0, 0, 0, 1]])
 def pose_to_T(position, zyz_euler_angles):
     """
     Convert a pose (position and ZYZ Euler angles) to a transformation matrix.
-    
+
     Args:
         position (tuple or list): A tuple or list of three elements representing [x, y, z] position.
         zyz_euler_angles (tuple or list): A tuple or list of three elements representing [alpha, beta, gamma] ZYZ Euler angles.
-    
+
     Returns:
         np.ndarray: 4x4 homogeneous transformation matrix.
     """
     # Create an SE3 object from the position and ZYZ Euler angles
     T = SE3(position) * SE3.ZYZ(zyz_euler_angles)
-    
+
     # Return the transformation matrix
     return T.A  # This gives the 4x4 matrix
 
@@ -61,7 +61,7 @@ def se3_to_pose_zyz(T: SE3):
         tuple: A tuple containing the position (list) and ZYZ Euler angles (radians).
     """
     position = T.t # Extract position as a list
-    
+
     orientation = T.R
     euler_angles=orientation.ezyz
     euler_angles_deg = np.degrees(euler_angles)
@@ -121,14 +121,14 @@ rotated_point = rot.apply(point)
 
 print(rotated_point)
 for pose in poses0:
-    
+
     # T = smallRobotArm.pose2T(pose, seq="ZYZ")
     T= pose_to_T(pose[:3], pose[3:])
     # J = smallRobotArm.ik(T)
-    # pos = smallRobotArm.fk(J)    
+    # pos = smallRobotArm.fk(J)
     # print('my pos: ', pos)
     print('--------------------------------------\n')
-    
+
     ik_solution = robot.ikine_LM(T)
     # q = np.degrees(ik_solution.q)
     T=robot.fkine(ik_solution.q)

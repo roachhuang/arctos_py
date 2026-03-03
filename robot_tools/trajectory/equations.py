@@ -16,14 +16,14 @@ Functions:
 
 def eq1(t, v0, a0):
     """Initial acceleration segment equation (0 to 0.5s).
-    
+
     Implements the parabolic blend for the initial acceleration from standstill.
-    
+
     Args:
         t (float): Current time in seconds
         v0 (float): Initial velocity
         a0 (float): Initial acceleration
-        
+
     Returns:
         float: Position increment from the initial position
     """
@@ -34,13 +34,13 @@ def eq1(t, v0, a0):
 
 def eq2(t, v1):
     """First constant velocity segment equation (0.5 to 1.75s).
-    
+
     Implements the linear segment after initial acceleration.
-    
+
     Args:
         t (float): Current time in seconds
         v1 (float): Constant velocity
-        
+
     Returns:
         float: Position increment from the reference position
     """
@@ -51,15 +51,15 @@ def eq2(t, v1):
 
 def eq3(t, ts1, v1, acc1):
     """First transition blend equation (1.75 to 2.25s).
-    
+
     Implements the parabolic blend at the first via point.
-    
+
     Args:
         t (float): Current time in seconds
         ts1 (float): Time at first via point
         v1 (float): Velocity before the blend
         acc1 (float): Acceleration during the blend
-        
+
     Returns:
         float: Position increment from the reference position
     """
@@ -70,13 +70,13 @@ def eq3(t, ts1, v1, acc1):
 
 def eq4(dt, v2):
     """Second constant velocity segment equation (2.25 to 5.75s).
-    
+
     Implements the linear segment after the first via point.
-    
+
     Args:
         dt (float): Time delta from reference point
         v2 (float): Constant velocity
-        
+
     Returns:
         float: Position increment from the reference position
     """
@@ -85,15 +85,15 @@ def eq4(dt, v2):
 
 def eq5(t, ts, v2, acc2):
     """Second transition blend equation (5.75 to 6.25s).
-    
+
     Implements the parabolic blend at the second via point.
-    
+
     Args:
         t (float): Current time in seconds
         ts (list): List of time points
         v2 (float): Velocity before the blend
         acc2 (float): Acceleration during the blend
-        
+
     Returns:
         float: Position increment from the reference position
     """
@@ -104,13 +104,13 @@ def eq5(t, ts, v2, acc2):
 
 def eq6(dt, v3):
     """Third constant velocity segment equation (6.25 to 8.5s).
-    
+
     Implements the linear segment after the second via point.
-    
+
     Args:
         dt (float): Time delta from reference point
         v3 (float): Constant velocity
-        
+
     Returns:
         float: Position increment from the reference position
     """
@@ -118,16 +118,16 @@ def eq6(dt, v3):
 
 def eq7(t, ts, v3, acc3, totalPoints):
     """Final deceleration segment equation (8.5 to 9.0s).
-    
+
     Implements the parabolic blend for the final deceleration to stop.
-    
+
     Args:
         t (float): Current time in seconds
         ts (list): List of time points
         v3 (float): Velocity before deceleration
         acc3 (float): Deceleration rate
         totalPoints (int): Total number of waypoints
-        
+
     Returns:
         float: Position increment from the reference position
     """

@@ -20,7 +20,7 @@ from .hybrid_controller import HybridController
 
 __all__ = [
     'BaseController',
-    'VelocityController', 
+    'VelocityController',
     'PositionController',
     'FeedforwardController',
     'TrajectoryController',

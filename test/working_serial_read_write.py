@@ -11,7 +11,7 @@ if __name__ == '__main__':
     ser.flushOutput()
     ser.reset_input_buffer()
     # while True:
-   
+
     while True:
         # if (ser.inWaiting() > 0):
         try:

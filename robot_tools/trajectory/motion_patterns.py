@@ -9,7 +9,7 @@ from numpy import ndarray
 
 class MotionPatterns:
     """Collection of motion pattern generators for robot trajectories."""
-    
+
     @staticmethod
     def fourier_circle(t: float, radius: float = 40, period: float = 15.0, harmonics: int = 1) -> ndarray:
         """Generate velocity vector for circular motion."""
@@ -25,7 +25,7 @@ class MotionPatterns:
         x_dot[0] = vx
         x_dot[1] = vy
         return x_dot
-    
+
     @staticmethod
     def figure8(t: float, radius: float = 30, freq: float = 1.0) -> ndarray:
         """Generate velocity vector for figure-eight pattern in XY plane."""
@@ -33,7 +33,7 @@ class MotionPatterns:
         v[0] = -radius * 2 * np.pi * freq * np.sin(2 * np.pi * freq * t)
         v[1] = radius * 2 * np.pi * freq * np.cos(4 * np.pi * freq * t)
         return v
-    
+
     @staticmethod
     def spiral(t: float, radius_rate: float = 2.0, angular_speed: float = 0.5) -> ndarray:
         """Generate velocity vector for spiral motion in XY plane."""
@@ -42,7 +42,7 @@ class MotionPatterns:
         v[0] = -r * angular_speed * np.sin(angular_speed * t) + radius_rate * np.cos(angular_speed * t)
         v[1] = r * angular_speed * np.cos(angular_speed * t) + radius_rate * np.sin(angular_speed * t)
         return v
-    
+
     @staticmethod
     def zigzag(t: float, side_length: float = 40, period: float = 10.0) -> ndarray:
         """Generate velocity vector for zigzag motion in XY plane."""
@@ -51,7 +51,7 @@ class MotionPatterns:
         v[0] = side_length / (period / 4) if step == 0 else -side_length / (period / 4)
         v[1] = 10 * np.sin(4 * np.pi * t / period)
         return v
-    
+
     @staticmethod
     def square_xz(t: float, side_length: float, period: float) -> ndarray:
         """Generate velocity vector for square motion in XZ plane."""
@@ -59,13 +59,13 @@ class MotionPatterns:
         edge_time = period / 4
         speed = side_length / edge_time
         phase = int(t / edge_time) % 4
-        
+
         if phase == 0: v[0] = speed
         elif phase == 1: v[2] = -speed
         elif phase == 2: v[0] = -speed
         elif phase == 3: v[2] = speed
         return v
-    
+
     @staticmethod
     def wave(t: float) -> ndarray:
         """Generate joint space wave motion."""
@@ -73,7 +73,7 @@ class MotionPatterns:
             0.2 * np.sin(t), 0.1 * np.cos(t),
             0, 0, 0, 0
         ])
-        
+
     @staticmethod
     def fourier_xy_velocity(self, t):
         # Example Fourier synthesis for x(t) and y(t)
@@ -99,7 +99,7 @@ class MotionPatterns:
         for n in range(1, len(A) + 1):
             result += A[n-1] * np.cos(n * omega * t) + B[n-1] * np.sin(n * omega * t)
         return result
-    
+
 # Export functions for direct use
 fourier_circle = MotionPatterns.fourier_circle
 figure8 = MotionPatterns.figure8

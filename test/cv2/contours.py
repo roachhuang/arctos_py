@@ -13,7 +13,7 @@ import open3d as o3d
 Grabs a depth map from the Kinect sensor and creates an image from it.
 clips the array so that the maximum depth is 1023 (effectively removing distance objects and noise) and turns it into
 an 8 bit array (which OpenCV can render as grayscale). The array returned from getDepthMap can be used like a grayscale
-OpenCV image – to demonstrate I apply a Gaussian blur. Finally, imshow renders the image in a window and waitKey is 
+OpenCV image – to demonstrate I apply a Gaussian blur. Finally, imshow renders the image in a window and waitKey is
 there to make sure image updates actually show.
 """
 
@@ -75,7 +75,7 @@ def compute_pcd(depth_image):
     pcd = np.dstack([(ii - cx) * z / fx,
                      (jj - cy) * z / fy,
                      z]).reshape((length, 3))
-    
+
     # compute point cloud
     pcd = np.dstack((xx * z, yy * z, z)).reshape((length, 3))
     return pcd

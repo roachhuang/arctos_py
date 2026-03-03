@@ -130,3 +130,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 libfreenect2
+
+# Local IDE database cache files (can be very large)
+.vscode/*.db

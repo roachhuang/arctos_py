@@ -22,7 +22,7 @@ WORKSPACE_BOUNDS = [[-500, 500], [-500, 500], [0, 1000]]  # mm
 
 # ====== UTILS ======
 def make_pose(position, rpy_deg):
-    """Create 4x4 homogeneous transform from pos (mm) + RPY (degrees).""" 
+    """Create 4x4 homogeneous transform from pos (mm) + RPY (degrees)."""
     rot = R.from_euler('xyz', rpy_deg, degrees=True).as_matrix()
     pose = np.eye(4)
     pose[:3, :3] = rot
@@ -98,7 +98,7 @@ def plan_pick_and_place(object_pose, place_pose, robot):
         joints = robot.ik(pose)  # Assumes ik handles mm
         joint_paths.append(joints)
     return joint_paths
-    
+
     # smooth_joints = []
     # for i in range(len(joint_paths)-1):
     #     smooth_joints.extend(interpolate_joints(joint_paths[i], joint_paths[i+1])[:-1])
@@ -115,11 +115,11 @@ if __name__ == "__main__":
     controller.enable()
     sleep(1)
 
-    controller.move_to_angles([0]*6)
+    controller.move_to_angles([0.0]*6)
     sleep(3)
-    
-    X_object = custom_robot.pose2T((250, 0.0, 52, 0, 0, 0))  # mm, RPY deg
-    X_place  = custom_robot.pose2T((180, 180, 52, 0, 0, 90))  # mm, RPY deg
+
+    X_object = custom_robot.pose2T((250, 0.0, 52, 0.0, 0.0, 0.0))  # mm, orientation rad
+    X_place = custom_robot.pose2T((180, 180, 52, 0.0, 0.0, np.radians(90.0)))  # mm, orientation rad
 
     joint_seq = plan_pick_and_place(X_object, X_place, robot=custom_robot)
 

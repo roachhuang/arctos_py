@@ -9,7 +9,7 @@ fy = 5.7375619782082447e+02
 cx = 3.1837902690380988e+02
 cy = 2.3743481382791673e+02
 """
-The default extrinsic parameters assume that the Kinect is mounted at a height of 1.25 meters 
+The default extrinsic parameters assume that the Kinect is mounted at a height of 1.25 meters
 and pointing downwards at a 27-degree angle.
 """
 Translation = [0.0, 0.0, 0.0]

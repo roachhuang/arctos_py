@@ -18,7 +18,7 @@ This project implements a 6-DOF (Degrees of Freedom) robotic arm with advanced c
 - **Real-time Visualization**: 3D plotting of robot movement
 
 ## Installation
-
+pip freeze > requirements.txt 記錄當前專案的所有套件版本
 ### Prerequisites
 
 - Python 3.6 or higher
@@ -170,3 +170,44 @@ T_approach = controller.compute_approach_pose(
 - Improved trajectory planning with obstacle avoidance
 - Enhanced 3D vision system for object recognition
 - Web-based control interface
+
+## Arctos Porting (WIP)
+
+This repository now includes an Arctos profile scaffold:
+
+- `robot_tools/arctos/profile.py`: Arctos 6-DOF axis naming, CAN IDs, gear ratios, and default joint limits
+- `robot_tools/arctos/conversion.py`: joint-degree <-> motor-step conversion helpers
+- `robot_tools/arctos/mks_servo_driver.py`: Python SocketCAN port of `mks_servo_driver.cpp/.hpp`
+- `robot_tools/arctos/hardware_interface.py`: controller-level CAN adapter used by `BaseController`
+
+Quick check:
+
+```python
+from robot_tools.arctos import ARCTOS_6DOF_SPEC, axis_degrees_to_steps
+
+# joint_1 / axis X
+x_axis = ARCTOS_6DOF_SPEC.axes[0]
+steps = axis_degrees_to_steps(90.0, x_axis)
+print(steps)
+```
+
+Recommended migration order:
+
+1. Replace small arm DH constants in `robot_tools/kinematics/std_dh_table.py` with Arctos geometry.
+2. Move hardcoded limits/rest poses from `robot_tools/kinematics/robotarm_class.py` and `robot_tools/controller/base_controller.py` to a selected robot profile.
+3. Swap Arduino serial protocol (`robot_tools/serial/serial_class.py`) for your Arctos hardware transport (CAN/driver stack).
+
+### CAN runtime
+
+`BaseController` now uses CAN by default through `ArctosCanHardwareInterface`.
+
+- CAN interface env var: `ARCTOS_CAN_INTERFACE` (default: `can0`)
+- Default motion command env vars:
+  - `ARCTOS_DEFAULT_RPM` (default: `300`)
+  - `ARCTOS_DEFAULT_ACCEL` (default: `10`)
+
+
+ros2 run urdf_to_dh generate_dh --ros-args -p urdf_file:=/home/roach/ros2_ws/src/arctos/arctos_description/urdf/arctos.urdf
+
+check catesian path in rviz, drag globe, to check target pose: 
+  ros2 run tf2_ros tf2_echo base_link tool_link

@@ -99,7 +99,7 @@ while run == True:
             cv2.circle(rgb, (center[0], center[1]), 6, (255, 255, 255), 2)
 
             x, y, z = depth_to_3d(center[0], center[1], depth)
-            T_CO = robot.pose2T([x, y, z, 0, 0, 35])
+            T_CO = robot.pose2T([x, y, z, 0.0, 0.0, np.radians(35.0)])
             T_RO = T_RC @ T_CO
             obj_position = T_RO[0:3, 3]
             # 50mm above the object

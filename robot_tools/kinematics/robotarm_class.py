@@ -10,20 +10,23 @@ Classes:
 import numpy as np
 from numpy import ndarray
 from spatialmath import SE3
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation as R
 
+from robot_tools.arctos.profile import ARCTOS_6DOF_SPEC
 from .robotarm_independent_class import RobotArm
 
-class SmallRbtArm(RobotArm):    
+class SmallRbtArm(RobotArm):
     """Small Robot Arm kinematics implementation.
-    
+
     This class implements the specific kinematics for the small robot arm,
     including forward and inverse kinematics, joint limits, and coordinate
     transformations between different reference frames.
-    
+
     Attributes:
         dhTbl (ndarray): DH parameters table
-        max_qlimits (tuple): Maximum joint angle limits in degrees
-        min_qlimits (tuple): Minimum joint angle limits in degrees
+        max_qlimits (tuple): Maximum joint angle limits in radians
+        min_qlimits (tuple): Minimum joint angle limits in radians
         th_offset (tuple): Joint angle offsets in radians
         controller: Reference to the robot controller
         T_wd (ndarray): Transformation from world to desk frame
@@ -32,126 +35,154 @@ class SmallRbtArm(RobotArm):
     """
     def __init__(self, std_dh_tbl: ndarray):
         """Initialize the small robot arm with DH parameters.
-        
+
         Args:
             std_dh_tbl (ndarray): Standard DH parameters table
-         //设置电机1/电机4/电机6初始状态为非0状态 免于使用负数参数 
+         //设置电机1/电机4/电机6初始状态为非0状态 免于使用负数参数
         //例如:底盘一轴电机初始步进值为10000 moveTO(0)顺转90度 moveTO(10000)归位  moveTO(20000) 逆转90度
-        
+
         //轴    脉冲范围(极小l~零位o~极大m)    ROS范围(Rl~Rm)      Studio<-->real      脉冲与转角对应公式             细分a   步距角b  传动比c   极大
         //J1    0~10240~20480              -120~120               0      0        y = x/240*20480+10240          32     1.8    4.8       m = 360/b*a*c/360*(abs(Rm-Rl))
-        //J2    0~5582~14115               -78.5~120              0      -90      y = (x+78.5)/198.5*14115       32     1.8    4.0       m = 360/b*a*c/360*(abs(Rm-Rl)) 
+        //J2    0~5582~14115               -78.5~120              0      -90      y = (x+78.5)/198.5*14115       32     1.8    4.0       m = 360/b*a*c/360*(abs(Rm-Rl))
         //J3    0~6569~22569               73.9~-180              0      90       y = (-x+73.9)/253.9*22569      32     1.8    5.0       m = 360/b*a*c/360*(abs(Rm-Rl))
         //J4    0~8960~17920               -180~180               0      0        y = x/360*17920+8960           32     1.8    2.8       m = 360/b*a*c/360*(abs(Rm-Rl))
         //J5    0~8400~10080               -45~225                0      -90      y = (x+45)/270*10080           32     1.8    2.1       m = 360/b*a*c/360*(abs(Rm-Rl))
         //J6    0~3200~6400                -180~180               0      0        y = x/360*6400+3200            32     1.8    1.0       m = 360/b*a*c/360*(abs(Rm-Rl))
 
         """
-        super().__init__()        
-        self.dhTbl = std_dh_tbl  
+        super().__init__()
+        self.dhTbl = std_dh_tbl
         self.dof=6
-        self.max_qlimits = ( 130, 130.0, 73.9,  50, 120, 180) 
-        self.min_qlimits = (-130, -78.5, -66, -30, -90, -180)
-        self.th_offsets = (0.0, -np.pi / 2, 0.0, 0.0, 0.0, 0.0)
+        # Arctos limits and offsets from profile + official DH table.
+        self.min_qlimits_deg = tuple(float(lim[0]) for lim in ARCTOS_6DOF_SPEC.joint_limits_deg)
+        self.max_qlimits_deg = tuple(float(lim[1]) for lim in ARCTOS_6DOF_SPEC.joint_limits_deg)
+        self.min_qlimits = tuple(np.radians(self.min_qlimits_deg))
+        self.max_qlimits = tuple(np.radians(self.max_qlimits_deg))
+        self.th_offsets = np.zeros(self.dof, dtype=float)
         # self.controller = None
-      
-        self.T_wd = np.array([[1, 0, 0, 440], [0, 1, 0, -75], [0, 0, 1, 0], [0, 0, 0, 1]])
-        robot_base_height = 35.0
+
+        # Exact 6R chain from arctos_description/urdf/arctos.urdf.
+        # Units: mm for origins, unit vectors for axes in each joint frame.
+        self.urdf_joint_origins_mm = np.array(
+            [
+                [0.0, 0.0, 112.6],        # X_joint
+                [0.0, -20.356, 175.0],    # Y_joint
+                [0.0, 1.365, 261.035],    # Z_joint
+                [0.0, -138.81, 21.7651],  # A_joint
+                [0.0, -125.43, -1.84],    # B_joint
+                [0.0, -39.8, 0.0],        # C_joint
+            ],
+            dtype=float,
+        )
+        self.urdf_joint_axes = np.array(
+            [
+                [0.0, 0.0, 1.0],   # X_joint
+                [1.0, 0.0, 0.0],   # Y_joint
+                [1.0, 0.0, 0.0],   # Z_joint
+                [0.0, 1.0, 0.0],   # A_joint
+                [-1.0, 0.0, 0.0],  # B_joint
+                [0.0, 1.0, 0.0],   # C_joint
+            ],
+            dtype=float,
+        )
+
+        self.T_wd = np.eye(4)
+        # robot_base_height = 287.87
+        robot_base_height = 0
         T_w0 = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, robot_base_height], [0, 0, 0, 1]])
         self.T_w0_inv = np.linalg.inv(T_w0)
-        
-        tool_length = 25.0 # 36.0    # the tool attached to axis 6
+
+        tool_length = 0.0
         T_6c = np.array([[0, 0, 1, 0], [0, -1, 0, 0], [1, 0, 0, tool_length], [0, 0, 0, 1]])
         self.T_6c_inv = np.linalg.inv(T_6c)
-      
+        self._last_ik_solution = np.zeros(self.dof)
+        self.T_dh_to_urdf = np.eye(4)
+        self.T_urdf_to_dh = np.eye(4)
+
+        # FK/IK model is now driven directly by the h/w-spec DH table.
+        # URDF-derived masses (kg) from arctos_description/urdf/arctos.urdf:
+        # Link_1_1..Link_5_1, and Link_6_1 + Gripper_1 + jaws lumped at joint 6.
+        self.joint_masses_kg = np.array([3.0396, 2.527, 0.87, 1.006, 0.3344, 0.202], dtype=float)
+
         # 4x4 transformation matrix from end-effector frame to cup frame
         # tool frame. this is for generating T_6E (end-effector/gripper to {6})
         # t_6E = smallRobotArm.pose2T([0.0, 0.0, 50.0, 180.0, -90.0, 0.0])
         # hand made T_6E: gripper's len + x:180,y:-90, z:0. see their coordiation system.
-        
-    def inertia(self, q):        
-        # Rough estimates: larger joints = higher inertia
-        joint_masses = [1.5, 1.8, 0.8, 0.5, 0.4, 0.2]  # kg
-        """Configuration-dependent fake inertia."""
+
+    def inertia(self, q):
+        """Configuration-dependent toy inertia matrix (mass-scaled)."""
         # Simple example: inertia increases when arm is extended
         extension_factor = 1 + 0.5 * np.abs(q[1])  # Based on joint 2 angle
-        base_inertia = np.diag(joint_masses)
+        base_inertia = np.diag(self.joint_masses_kg)
         return base_inertia * extension_factor
 
     def jacob0(self, q)->ndarray:
-        """Compute Jacobian matrix from DH parameters.
-        
+        """Compute geometric Jacobian in base frame from the URDF joint chain.
+
         Args:
             q: Joint angles in radians (6x1)
-            
+
         Returns:
             6x6 Jacobian matrix in world frame coordinates
         """
         n = len(q)
         J = np.zeros((6, n))
-        
-        # Compute transformation matrices T_0^i for each joint
+
+        # Compute joint axes/origins in base frame while traversing chain.
         T = np.eye(4)
-        T_list = [T.copy()]  # T_0^0 = I
-        
+        p_list = []
+        z_list = []
         for i in range(n):
-            alpha, a, d = self.dhTbl[i]
-            theta = q[i] + self.th_offsets[i]  # Add offset
-            
-            # Standard DH transformation matrix
-            ct, st = np.cos(theta), np.sin(theta)
-            ca, sa = np.cos(alpha), np.sin(alpha)
-            
-            Ti = np.array([
-                [ct, -st*ca, st*sa, a*ct],
-                [st, ct*ca, -ct*sa, a*st],
-                [0, sa, ca, d],
-                [0, 0, 0, 1]
-            ])
-            
-            T = T @ Ti
-            T_list.append(T.copy())  # T_0^(i+1)
-        
-        # End-effector position
-        p_n = T_list[-1][:3, 3]
-        
+            t_origin = np.eye(4)
+            t_origin[:3, 3] = self.urdf_joint_origins_mm[i]
+            T_joint = T @ t_origin
+            axis_local = self.urdf_joint_axes[i]
+            axis_base = T_joint[:3, :3] @ axis_local
+            axis_base = axis_base / np.linalg.norm(axis_base)
+            p_list.append(T_joint[:3, 3].copy())
+            z_list.append(axis_base)
+
+            theta = q[i] + self.th_offsets[i]
+            t_rot = np.eye(4)
+            t_rot[:3, :3] = R.from_rotvec(axis_local * theta).as_matrix()
+            T = T_joint @ t_rot
+
+        p_n = T[:3, 3]
+
         # Compute Jacobian columns
         for i in range(n):
-            # z-axis and origin of frame i
-            z_i = T_list[i][:3, 2]  # z-axis of frame i
-            p_i = T_list[i][:3, 3]  # origin of frame i
-            
-            # Jacobian column for joint i
-            J[:3, i] = np.cross(z_i, p_n - p_i)  # Linear velocity
-            J[3:, i] = z_i                        # Angular velocity
-        
+            z_i = z_list[i]
+            p_i = p_list[i]
+            J[:3, i] = np.cross(z_i, p_n - p_i)
+            J[3:, i] = z_i
+
         return J
-    
+
     def convert_p_dc_to_T06(self, p:tuple)->ndarray:
         """
         Convert a desk/cup pose to the robot's joint-space transformation matrix T0_6.
 
         Args:
-            p (tuple): A 6-element tuple containing (x, y, z, roll, pitch, yaw) in mm and degrees.
+            p (tuple): A 6-element tuple containing (x, y, z, roll, pitch, yaw) in mm and radians.
 
         Returns:
             ndarray: 4x4 transformation matrix representing the pose in the robot's joint frame.
         """
-        
-        T_dc = SE3.Trans(p[0:3]) * SE3.RPY(p[3:6], order="zyx", unit="deg")
+
+        T_dc = SE3.Trans(p[0:3]) * SE3.RPY(p[3:6], order="zyx", unit="rad")
         T_wc = self.T_wd @ T_dc.A
         T_06 = self.T_w0_inv @ T_wc @ self.T_6c_inv
-        return T_06        
-        
+        return T_06
+
     def limit_joint_angles(self, angles):
         """Limit joint angles to specified max/min values.
-        
+
         Args:
             angles (list or tuple): Joint angles to be limited
-            
+
         Returns:
             list: Joint angles clipped to the allowed range
-            
+
         Raises:
             ValueError: If the input angles list length doesn't match limits length
         """
@@ -162,150 +193,118 @@ class SmallRbtArm(RobotArm):
             max(min(a, max_val), min_val)
             for a, max_val, min_val in zip(angles, self.max_qlimits, self.min_qlimits)
         ]
-        
+
     # @hlp.timer
     def ik(self, T_06: ndarray) -> tuple | None:
-        """
-        in general, the T taken in is the desired pose of the end-effector frame relative to the world frame)
-        
-        arg:
-            pose: end-effector pose in cartension space.
-            position is retrieve from T_06.
-            orientation(j4,5,6) are in deg
-        return:
-            4 decimaled joints angles in degrees.
-        """
-        (_, r1, d1) = self.dhTbl[0, :]
-        r2 = self.dhTbl[1, 1]
-        (_, r3, d3) = self.dhTbl[2, :]
-        d4 = self.dhTbl[3, 2]
-        d6 = self.dhTbl[5, 2]
+        """Numerical IK in ROS/URDF frame space."""
+        q_ros_min = np.array(self.min_qlimits, dtype=float)
+        q_ros_max = np.array(self.max_qlimits, dtype=float)
+        q_ros_mid = 0.5 * (q_ros_min + q_ros_max)
+        q_ros0 = np.clip(self._last_ik_solution.copy(), q_ros_min, q_ros_max)
+        q_ros_span = q_ros_max - q_ros_min
 
-        Jik = np.zeros((6,), dtype=np.float64)        
+        rng = np.random.default_rng(13)
+        q_seeds = [q_ros0, q_ros_mid, np.zeros(self.dof), q_ros_min, q_ros_max]
+        q_seeds.extend(
+            [
+                np.clip(q_ros0 + 0.15 * q_ros_span, q_ros_min, q_ros_max),
+                np.clip(q_ros0 - 0.15 * q_ros_span, q_ros_min, q_ros_max),
+                np.clip(q_ros_mid + 0.25 * q_ros_span, q_ros_min, q_ros_max),
+                np.clip(q_ros_mid - 0.25 * q_ros_span, q_ros_min, q_ros_max),
+            ]
+        )
+        for _ in range(16):
+            q_seeds.append(rng.uniform(q_ros_min, q_ros_max))
 
-        # T_06 = T_0E @ self.T_6E_inv
-        wrist_position = T_06[:3, 3] - d6 * T_06[:3, 2]
+        r_des = T_06[:3, :3]
+        p_des = T_06[:3, 3]
+        pos_scale_mm = 50.0
 
-        try:
-            Jik[0] = np.arctan2(wrist_position[1], wrist_position[0]) - np.arctan2(
-                d3, np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
+        def objective(q_ros):
+            t_cur = self.new_fk(q_ros)
+            p_err = (t_cur[:3, 3] - p_des) / pos_scale_mm
+            r_cur = t_cur[:3, :3]
+            r_err_mat = r_cur.T @ r_des
+            r_err = R.from_matrix(r_err_mat).as_rotvec()
+            return np.hstack((p_err, r_err))
+
+        best = None
+        best_cost = np.inf
+        for seed in q_seeds:
+            res = least_squares(
+                objective,
+                x0=np.clip(seed, q_ros_min, q_ros_max),
+                bounds=(q_ros_min, q_ros_max),
+                method="trf",
+                max_nfev=1200,
+                ftol=1e-10,
+                xtol=1e-10,
+                gtol=1e-10,
             )
+            if res.cost < best_cost:
+                best_cost = res.cost
+                best = res
 
-            arccos_input_2 = (
-                r2**2
-                + (wrist_position[2] - d1) * (wrist_position[2] - d1)
-                + (
-                    np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                    - r1
-                )
-                * (
-                    np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                    - r1
-                )
-                - (r3**2 + d4**2)
-            ) / (
-                2.0
-                * r2
-                * np.sqrt(
-                    (wrist_position[2] - d1) * (wrist_position[2] - d1)
-                    + (
-                        np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                        - r1
-                    )
-                    * (
-                        np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                        - r1
-                    )
-                )
-            )
-
-            arccos_input_2 = np.clip(arccos_input_2, -1.0, 1.0)
-
-            Jik[1] = (
-                np.pi / 2.0
-                - np.arccos(arccos_input_2)
-                - np.arctan2(
-                    (wrist_position[2] - d1),
-                    (
-                        np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                        - r1
-                    ),
-                )
-            )
-
-            arccos_input_3 = (
-                r2**2
-                + r3**2
-                + d4**2
-                - (wrist_position[2] - d1) * (wrist_position[2] - d1)
-                - (
-                    np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                    - r1
-                )
-                * (
-                    np.sqrt(wrist_position[0] ** 2 + wrist_position[1] ** 2 - d3**2)
-                    - r1
-                )
-            ) / (2 * r2 * np.sqrt(r3**2 + d4**2))
-
-            arccos_input_3 = np.clip(arccos_input_3, -1.0, 1.0)
-
-            Jik[2] = np.pi - np.arccos(arccos_input_3) - np.arctan2(d4, r3)
-
-            # T01 = self.get_ti2i_1(1, Jik[0] + self.th_offsets[0])
-            # T12 = self.get_ti2i_1(2, Jik[1] + self.th_offsets[1])
-            # T23 = self.get_ti2i_1(3, Jik[2] + self.th_offsets[2])
-            # T03 = T01 @ T12 @ T23
-            T_03 = self.get_t_0n(Jik[0:3], 3)
-            inv_T03 = np.linalg.inv(T_03)
-            T36 = inv_T03 @ T_06
-
-            Jik[3] = np.arctan2(-T36[1][2], -T36[0][2])
-            Jik[4] = np.arctan2(np.sqrt(T36[0][2] ** 2 + T36[1][2] ** 2), T36[2][2])
-            Jik[5] = np.arctan2(-T36[2][1], T36[2][0])
-
-            Jik = np.degrees(Jik)
-            Jik = np.round(Jik, decimals=4)
-
-            return tuple(Jik)
-
-        except ValueError:
-            print("Warning: arccos domain error in Joint calculations.")
+        if best is None:
             return None
+
+        # Final local refinement from best seed.
+        refine = least_squares(
+            objective,
+            x0=np.clip(best.x, q_ros_min, q_ros_max),
+            bounds=(q_ros_min, q_ros_max),
+            method="trf",
+            max_nfev=800,
+            ftol=1e-12,
+            xtol=1e-12,
+            gtol=1e-12,
+        )
+        q_ros_sol = np.clip(refine.x if refine.cost <= best_cost else best.x, q_ros_min, q_ros_max)
+        q_ros_sol = np.clip(q_ros_sol, q_ros_min, q_ros_max)
+        t_sol = self.new_fk(q_ros_sol)
+        pos_err_mm = np.linalg.norm(t_sol[:3, 3] - T_06[:3, 3])
+        ori_err_deg = np.degrees(
+            np.linalg.norm(R.from_matrix(t_sol[:3, :3].T @ T_06[:3, :3]).as_rotvec())
+        )
+        if pos_err_mm > 20.0 or ori_err_deg > 20.0:
+            return None
+
+        self._last_ik_solution = q_ros_sol
+        q_ros_sol = np.round(q_ros_sol, decimals=6)
+        return tuple(q_ros_sol)
 
     # todo: fk taks care of qs wrt t06 instead of t0-cup. don't do the transformation in fk.
     # @hlp.timer
-    def fk(self, Jfk:tuple) -> ndarray:
+    def fk(self, q_rad:tuple) -> ndarray:
         """
         arg:
-            Jfk(in deg) - joints value for the calculation of the forward kinematics
+            q_rad(in rad) - joints value for the calculation of the forward kinematics
         return:
             Xfk - pos value for the calculation of the forward kinematics
         """
-        # Denavit-Hartenberg matrix
-        # theta = np.zeros((6,), dtype=np.float64)
-        # theta=[Jfk(1); -90+Jfk(2); Jfk(3); Jfk(4); Jfk(5); Jfk(6)];
-        theta = Jfk + np.degrees(self.th_offsets)
+        return self.new_fk(q_rad)
 
-        # alfa = self.dhTbl[0:6, 0]
-        theta = np.deg2rad(theta)
-        # theta = np.deg2rad(Jfk)
-        # alfa = np.deg2rad(alfa)
+    def new_fk(self, q_rad: tuple) -> ndarray:
+        """URDF-chain forward kinematics exposed as explicit API."""
+        return self._fk_urdf_model(q_rad)
 
-        # world frame, there is a 25mm offset in z direction btw world frame and frame0
-        Twf = self.pose2T([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seq='ZYZ')
-        # even with std_dh_tbl, we still need to give last link's offset for end-effector.
-        Tft = self.pose2T([0.0, 0.0, 50.0, 180.0, -90.0, 0.0], seq='ZYZ')
-        # tool frame
-        # Tft = self.pose2T([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    def _fk_dh_model(self, q_rad: ndarray) -> ndarray:
+        """Backward-compatible entrypoint: runtime model uses URDF chain."""
+        return self._fk_urdf_model(q_rad)
 
-        # DH homogeneous transformation matrix       
-        #1, frame1 相對于frame0 的空間幾何關係; #2,frame1 下表達的vector可轉囘frame0下來表達.
-        #3, 從 frame0 來看 frame1.
-       
-        # T = Twf @ T_01 @ T_12 @ T_23 @ T_34 @ T_45 @ T_56 @ Tft
-        return self.get_t_0n(theta[0:6], 6)
-    
+    def _fk_urdf_model(self, q_rad: ndarray) -> ndarray:
+        """Forward kinematics from the exact URDF joint origins/axes."""
+        t = np.eye(4)
+        for i in range(self.dof):
+            theta = q_rad[i] + self.th_offsets[i]
+            t_origin = np.eye(4)
+            t_origin[:3, 3] = self.urdf_joint_origins_mm[i]
+            t_rot = np.eye(4)
+            axis_local = self.urdf_joint_axes[i]
+            t_rot[:3, :3] = R.from_rotvec(axis_local * theta).as_matrix()
+            t = t @ t_origin @ t_rot
+        return t
+
         # # print('t: ', np.around(T, 2))
         # Xfk = np.zeros((6,), dtype=np.float64)
         # # get position from transformation matrix
@@ -313,8 +312,8 @@ class SmallRbtArm(RobotArm):
 
         # Xfk[4] = np.arctan2(np.sqrt(T[2, 0] ** 2 + T[2, 1] ** 2), T[2, 2])
         # Xfk[3] = np.arctan2(T[1, 2] / np.sin(Xfk[4]), T[0, 2] / np.sin(Xfk[4]))
-        # Xfk[5] = np.arctan2(T[2, 1] / np.sin(Xfk[4]), -T[2, 0] / np.sin(Xfk[4]))                     
-                
+        # Xfk[5] = np.arctan2(T[2, 1] / np.sin(Xfk[4]), -T[2, 0] / np.sin(Xfk[4]))
+
         # # convert to degree
         # orientation = np.degrees(Xfk[3:6])
         # return (position, orientation)

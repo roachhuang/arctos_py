@@ -6,20 +6,20 @@ import numpy as np
 class Interp:
     def __init__(self, robot=None):
         self.robot = robot
-    
+
     def plan_simple_path(self, start_angles, goal_angles, obstacles=None):
         """Simple straight-line path planning in joint space."""
         if obstacles is None:
             return self.generate_linear_path_in_js(start_angles, goal_angles, steps=20)
         else:
             return self.plan_rrt_path(start_angles, goal_angles, obstacles)
-    
+
     def interpolate_poses(self, start_pose: SE3, end_pose: SE3, num_poses=5)->np.ndarray:
         s_values = np.linspace(0, 1, num_poses + 2)[1:-1]
         se3_poses = [start_pose.interp(end_pose, s) for s in s_values]
         poses = [pose.A for pose in se3_poses]
         return poses
-    
+
     # in joint space
     def generate_linear_path_in_js(self, start, end, steps):
         """Generates joint-space straight-line path from start to end."""
@@ -27,7 +27,7 @@ class Interp:
         end = np.array(end)
         path = [start + (end - start) * t / (steps - 1) for t in range(steps)]
         return path
-    
+
     # in cartesian space
     def generate_linear_pose_path(self, start_pose: SE3, end_pose: SE3, steps: int):
         path = [start_pose.interp(end_pose, s / (steps - 1)) for s in range(steps)]
@@ -44,5 +44,5 @@ class Interp:
             smooth_pose = smoothed[-1].interp(path[i], alpha)
             smoothed.append(smooth_pose)
         return smoothed
-    
-    
+
+

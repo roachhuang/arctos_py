@@ -11,14 +11,14 @@ class RobotArm(ABC):
     def __init__(self):
         # init arm independent params
         pass
-    
-    def T2Pose(self, T, seq="xyz", degrees=True) -> tuple:
+
+    def T2Pose(self, T, seq="zyz", degrees=False) -> tuple:
         """
         Converts a 4x4 transformation matrix to a pose (position and orientation).
 
         Args:
             T: 4x4 NumPy array representing the transformation matrix.
-            euler_seq: Euler angle sequence (e.g., "xyz", "zyz").
+            euler_seq: Kept for API compatibility. Orientation is represented as ZYZ Euler.
             degrees: If True, returns Euler angles in degrees; otherwise, in radians.
 
         Returns:
@@ -33,19 +33,18 @@ class RobotArm(ABC):
         # euler_angles = rotation.as_euler(seq=seq, degrees=degrees)
 
         # return (position, euler_angles)
-    
+
         SE3_T = SE3(T)
         position = SE3_T.t  # Extract position as a list
-        zyz_euler = SE3_T.eul(
-            unit="deg"
-        )  # Extract ZYZ Euler angles in radians
+        unit = "deg" if degrees else "rad"
+        zyz_euler = SE3_T.eul(unit=unit)  # Extract ZYZ Euler angles.
 
         # return (np.round(position, 4), np.round(zyz_euler, 4))
         return tuple(np.round(np.concatenate([position, zyz_euler]), 4).tolist())
 
-    def pose2T(self, pose: tuple, seq="xyz") -> ndarray:
+    def pose2T(self, pose: tuple, seq="zyz", degrees=False) -> ndarray:
         """
-        Args: position (x,y,z) + 3 rotation angles in ZYZ order in degree
+        Args: position (x,y,z) + 3 rotation angles in ZYZ order
         Returns: transformation matrix from pose
 
         The three rotations can either be in a global frame of reference (extrinsic) or in a body centred frame of reference (intrinsic),
@@ -62,37 +61,38 @@ class RobotArm(ABC):
         # T[:3, :3] = r.as_matrix()  # rotation_matrix
         # T[:3, 3] = [x, y, z]
         # return T
-    
+
         x, y, z = pose[:3]
         alpha, beta, gamma = pose[3:6]
-        # SO3.eul always zyz
-        T = SE3(x, y, z) * SE3.Eul(alpha, beta, gamma, unit='deg')
+        unit = "deg" if degrees else "rad"
+        # SO3.eul/SE3.Eul uses ZYZ Euler convention.
+        T = SE3(x, y, z) * SE3.Eul(alpha, beta, gamma, unit=unit)
         return T.A
 
     def get_t_0n(self, q, i_th_frame):
         # Compute transformation matrices T_0^i for each joint
         T = np.eye(4)
         # T_list = [T.copy()]  # T_0^0 = I
-        
+
         for i in range(i_th_frame):
             alpha, a, d = self.dhTbl[i]
             theta = q[i] + self.th_offsets[i]  # Add offset
-            
+
             # Standard DH transformation matrix
             ct, st = np.cos(theta), np.sin(theta)
             ca, sa = np.cos(alpha), np.sin(alpha)
-            
+
             Ti = np.array([
                 [ct, -st*ca, st*sa, a*ct],
                 [st, ct*ca, -ct*sa, a*st],
                 [0, sa, ca, d],
                 [0, 0, 0, 1]
             ])
-            
+
             T = T @ Ti
             # T_list.append(T.copy())  # T_0^(i+1)
         return T
-         
+
     # interface
     @abstractmethod
     def ik(self, T_06:ndarray)->tuple:
@@ -101,7 +101,7 @@ class RobotArm(ABC):
     @abstractmethod
     def fk(self, Jfk):
         pass
-    '''   
+    '''
     def get_ti2i_1(self, i, theta=None) -> ndarray:
         """
         todo: when theta will be none? examin intput theta's procision by checking its number of decimal points.
@@ -179,21 +179,20 @@ class RobotArm(ABC):
             # Matrix objects have a numpy method that returns a numpy.ndarray
             # float32 maintains only approximately 7 decimal digits fo precision internally.
             return m.astype(np.float64)
-    
+
     def plot_frame_coordinates(self, smRobot, my_j, ik_sol):
         # Plot the frame coordinate with customization
         smRobot.plot(np.radians(my_j), backend='pyplot', block=False, jointaxes=True)
-        # Get the current axes from robot.plot()          
-        ax = plt.gca()                        
+        # Get the current axes from robot.plot()
+        ax = plt.gca()
         fkine_all_T = smRobot.fkine_all(ik_sol.q)
         # Plot coordinate frames for each link
         for i, t in enumerate(fkine_all_T):
             T_arr = t.A
             smRobot.trplot(T_arr, ax=ax, width=2, length=20, color=('r','g','b'))
-                            
+
         # Rotate the view for better visibility (optional)
         # ax.view_init(elev=30, azim=45)  # Adjust as needed
         plt.draw()
         plt.pause(0.1)  # w/o this line frame coordiantes won't be displayed.
-'''        
-   
+'''

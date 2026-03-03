@@ -10,6 +10,7 @@ Modules:
     serial: Communication with Arduino
     trajectory: Path planning and interpolation
     misc: Helper functions and utilities
+    arctos: Arctos profile metadata and conversion helpers
 """
 
 __version__ = '0.1.0'

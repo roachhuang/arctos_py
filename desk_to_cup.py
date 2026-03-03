@@ -1,7 +1,7 @@
 from time import sleep, perf_counter
 # import logging
 import numpy as np
-from signal import signal, SIGINT   
+from signal import signal, SIGINT
 from robot_tools.kinematics.robotarm_class import SmallRbtArm
 import robot_tools.controller.robot_controller as controller
 import robot_tools.trajectory.traj_plan_lfpb as pt
@@ -16,7 +16,7 @@ from spatialmath import SE3
 a1, a2, a3 = 47.0, 110.0, 26.0
 d1, d4, d6 = 133.0, 117.50, 28.0
 """
-d: link offset 
+d: link offset
 a: link length
 alpha: link twist
 offset: kinematic-joint variable offset
@@ -49,8 +49,8 @@ def main() -> None:
     print("nbranches", smRobot.nbranches)
     print("is spherical:", smRobot.isspherical())
     # Robot kinematics as an elemenary transform sequence
-    smRobot.ets()    
-    
+    smRobot.ets()
+
     # r6=distance btw axis6 and end-effector
     std_dh_params = np.array(
         [
@@ -66,31 +66,31 @@ def main() -> None:
     smallRobotArm = SmallRbtArm(std_dh_params)
     rbt_controller = controller.RobotController(smRobot)
     smallRobotArm.controller = rbt_controller  # Assign the controller to the robot arm instance
-                    
+
     # there must be a delay here right after sieal is initialized
     sleep(1)  # don't remove this line!!!
     smallRobotArm.controller.enable()  # enable the robot arm
     sleep(1)
     # calibration
     # smallRobotArm.calibrate()
-    # smallRobotArm.conn._event_ok2send.clear()    
+    # smallRobotArm.conn._event_ok2send.clear()
     # print("[DEBUG] Waiting for ack...")
     # sleep(2)
-    
+
     # P_desk_to_cup
-    p = (-160, 150, 35, 0.0 ,0.0, 35.0)
+    p = (-160, 150, 35, 0.0, 0.0, np.radians(35.0))
     T_06 = smallRobotArm.convert_p_dc_to_T06(p)
     j = smRobot.ikine_LM(SE3(T_06), q0=np.ones(smRobot.n))
     if not j.success:
         print("IK solution failed!!!")
         exit(1)
-    
-    kine_j = np.degrees(j.q)   
-    # j= smallRobotArm.ik(T0_6) 
+
+    kine_j = j.q
+    # j= smallRobotArm.ik(T0_6)
     smallRobotArm.controller.move_to_angles(kine_j, header="g", ack=True)
     input("Press Enter to continue...")
     smallRobotArm.controller.go_home()
-        
+
 if __name__ == "__main__":
     main()
 
@@ -172,7 +172,7 @@ if __name__ == "__main__":
 def pick_and_place(T_cup: np.ndarray, ik_solver, move_to_pose, gripper):
     """
     High-level pick and place routine.
-    
+
     Args:
         T_cup: 4x4 np.ndarray, cup pose in base frame
         ik_solver: function that returns joint angles given a 4x4 pose

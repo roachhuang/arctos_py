@@ -11,13 +11,13 @@ def eigen_analysis(robot, q):
     """Perform eigenvalue analysis of robot Jacobian and inertia matrices."""
     J = robot.jacob0(q)
     M = robot.inertia(q)
-    
+
     # SVD for kinematics
     U, S, Vt = np.linalg.svd(J)
-    
+
     # Eigen-decomposition for dynamics
     eigvals_M, eigvecs_M = np.linalg.eig(M)
-    
+
     return {
         'optimal_cartesian_dir': U[:,0],
         'optimal_joint_dir': Vt[0,:],
@@ -46,5 +46,5 @@ def compute_approach_pose(T_cup, approach_vec_cup, offset=50):
     T_tcp = np.eye(4)
     T_tcp[0:3, 0:3] = R_tcp
     T_tcp[0:3, 3] = p_tcp
-    
+
     return T_tcp

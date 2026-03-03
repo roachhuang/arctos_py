@@ -14,7 +14,7 @@ from robot_tools.misc.signal_handler import setup_signal_handler
 # ====== CONFIG ======
 URDF_PATH = "my_robot.urdf"
 GRIPPER_OFFSET = [50.0, 0, 0]  # mm
-# GRIPPER_RPY = [180, 0, 0]        # top approach 
+# GRIPPER_RPY = [180, 0, 0]        # top approach
 # APPROACH_AXIS = [0, 0, -1]         # Industrial standard: approach along tool -Z
 
 GRIPPER_RPY = [0, 90, 0]          # deg
@@ -47,7 +47,7 @@ def offset_along_gripper_z(pose, dist):
 def create_approach_pose(grasp_pose, distance):
     """
     Industrial standard: approach along tool Z-axis (toward grasp pose).
-    
+
     Args:
         grasp_pose: 4x4 homogeneous transform of grasp pose (mm)
         distance: positive distance to move toward along tool Z-axis (mm)
@@ -89,7 +89,7 @@ def plan_pick_and_place(object_pose, place_pose, robot):
     for pose in waypoints:
         joints = robot.ik(pose)
         joint_paths.append(joints)
-        
+
     return joint_paths
 
     # smooth_joints = []
@@ -108,27 +108,27 @@ if __name__ == "__main__":
     controller.enable()
     sleep(1)
 
-    # Example poses (mm and degrees)
-    X_object = custom_robot.pose2T((210, 0.0, 80, 0, 0, 0))
-    X_place  = custom_robot.pose2T((210, 100, 80, 0, 0, 0))
+    # Example poses (mm and radians)
+    X_object = custom_robot.pose2T((210, 0.0, 80, 0.0, 0.0, 0.0))
+    X_place = custom_robot.pose2T((210, 100, 80, 0.0, 0.0, 0.0))
 
     # Plan industrial-style sequence
     joint_seq = plan_pick_and_place(X_object, X_place, robot=custom_robot)
-    
+
     if joint_seq is None:
         sys.exit("Path planning failed")
 
     # Execute with industrial timing
     waypoint_names = [
-        "Above Object", "Approach", "Grasp", "Retreat", 
+        "Above Object", "Approach", "Grasp", "Retreat",
         "Lift", "Above Place", "Pre-Place", "Place",
         "Post-Place", "Final Lift"
     ]
-    
+
     for i, (name, q) in enumerate(zip(waypoint_names, joint_seq)):
         print(f"{i+1}/{len(joint_seq)}: {name} - {np.round(q, 3)}")
         controller.move_to_angles(q)
-        
+
         # Industrial pause at critical points
         if name in ("Grasp", "Place"):
             print("  >> Executing end effector operation <<")

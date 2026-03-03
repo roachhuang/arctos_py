@@ -63,7 +63,7 @@ intrinsics = o3d.camera.PinholeCameraIntrinsic(depth.shape[1], depth.shape[0], f
 depth = depth.astype('float32')
 rgbd_image = o3d.geometry.RGBDImage.create_from_color_and_depth(
     o3d.geometry.Image(rgb), o3d.geometry.Image(depth))
-      
+
 pcd = o3d.geometry.PointCloud.create_from_rgbd_image(rgbd_image, intrinsics)
 
 # Set point cloud colors to be the RGB values from the image
@@ -75,9 +75,9 @@ o3d.visualization.draw_geometries([pcd])
 
 #cv2.imshow('rgbd', np.asarray(rgbd_image.color,dtype=np.uint8))
 # Convert point cloud to numpy array, dtype=float
-arr_rgb = np.asarray(pcd.colors, dtype=np.float32) 
+arr_rgb = np.asarray(pcd.colors, dtype=np.float32)
 
-# Define a red color range. need to nomalize them by dividing them by 255 
+# Define a red color range. need to nomalize them by dividing them by 255
 lower_red = np.array([100, 0, 0])/255.0
 upper_red = np.array([255, 100, 100])/255.0
 # mask = np.logical_and(arr_rgb > lower_red, arr_rgb < upper_red).all(axis=1)

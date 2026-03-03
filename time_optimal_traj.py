@@ -23,8 +23,13 @@ import numpy as np
 import sys
 from typing import List, Tuple, Dict, Any
 
-from roboticstoolbox import DHRobot   
-from robot_tools.kinematics import SmallRbtArm, std_dh_params, std_dh_tbl
+from roboticstoolbox import DHRobot
+from robot_tools.kinematics import (
+    SmallRbtArm,
+    std_dh_params,
+    std_dh_tbl,
+    apply_urdf_tool_correction,
+)
 from robot_tools.controller import VelocityController
 from robot_tools.misc.signal_handler import setup_signal_handler
 import matplotlib.pyplot as plt
@@ -39,75 +44,76 @@ def main() -> None:
     4. Optimize path for manipulability
     5. Generate velocity profiles
     6. Execute motion with real-time control
-    
+
     Returns:
         None
-        
+
     Raises:
         SystemExit: On completion or error
     """
     # Configure logging and numpy display
     logging.basicConfig(level=logging.INFO)
     np.set_printoptions(precision=2, suppress=True)
-  
+
     # Initialize robot models and controller
     smRobot = DHRobot(std_dh_tbl, name="smallRobotArm")
+    apply_urdf_tool_correction(smRobot)
     smallRobotArm = SmallRbtArm(std_dh_params)
     controller = VelocityController(smRobot)
     path_optimizer = PathOptimizer(smRobot)
-    
+
     # Setup signal handling for graceful shutdown
-    setup_signal_handler(controller)                    
-   
+    setup_signal_handler(controller)
+
     # Hardware initialization sequence
     sleep(1)  # Required delay after signal initialization
     controller.enable()  # Enable robot hardware
     sleep(1)
-    
+
     # Define trajectory timing and waypoints
     timestamps: List[float] = [0, 8, 10, 24]  # Time points in seconds
-    dt_list: List[float] = [timestamps[i] - timestamps[i-1] 
+    dt_list: List[float] = [timestamps[i] - timestamps[i-1]
                            for i in range(1, len(timestamps))]  # [8, 12, 4] seconds
-    
+
     # Cartesian waypoints: [x, y, z, roll, pitch, yaw] in desk coordinate frame
-    # Units: mm for position, degrees for orientation
+    # Units: mm for position, radians for orientation
     cartesian_path: np.ndarray = np.array([
-        (-200, 100, 60, 0.0, 0, 35.0),    # Start position
-        (-200, 100, 90, 0.0, 0, 35.0),    # Lift up
-        (-295, 170, 350, 0, -60, 0.0),    # Move and rotate
-        (-295, 270, 350, 0, -60, 0.0),    # Final position
+        (-200, 100, 60, 0.0, 0.0, np.radians(35.0)),    # Start position
+        (-200, 100, 90, 0.0, 0.0, np.radians(35.0)),    # Lift up
+        (-295, 170, 350, 0.0, np.radians(-60.0), 0.0),  # Move and rotate
+        (-295, 270, 350, 0.0, np.radians(-60.0), 0.0),  # Final position
     ], dtype=np.float64)
 
     # Move to initial position
     initial_pose = tuple(cartesian_path[0])
     T_06_initial: np.ndarray = smallRobotArm.convert_p_dc_to_T06(initial_pose)
-    initial_joints_deg = smallRobotArm.ik(T_06_initial)    
-    controller.move_to_angles(initial_joints_deg)
+    initial_joints_rad = smallRobotArm.ik(T_06_initial)
+    controller.move_to_angles(initial_joints_rad)
     input("Press Enter to start time-optimal trajectory execution...")
-    
+
     # Convert Cartesian waypoints to joint space
-    joint_path_deg: List[Tuple[float, ...]] = [
-        smallRobotArm.ik(smallRobotArm.convert_p_dc_to_T06(tuple(pose))) 
+    joint_path_rad: List[Tuple[float, ...]] = [
+        smallRobotArm.ik(smallRobotArm.convert_p_dc_to_T06(tuple(pose)))
         for pose in cartesian_path
     ]
-    joint_path_rad = np.array([np.radians(joints) for joints in joint_path_deg])
-    
+    joint_path_rad = np.array(joint_path_rad, dtype=float)
+
     # Optimize trajectory for manipulability (avoid singularities)
     print("\nOptimizing trajectory for manipulability...")
-   
+
     joint_path_optimized = path_optimizer.optimize_manipulability_path(
         joint_path_rad, min_manipulability=0.05
     )
-    
+
     # Display optimization results
     print("Manipulability improvement:")
     for i, (original, optimized) in enumerate(zip(joint_path_rad, joint_path_optimized)):
         orig_manip: float = path_optimizer.eigen_analysis(original)['manipulability']
         opt_manip: float = path_optimizer.eigen_analysis(optimized)['manipulability']
         print(f"  Waypoint {i}: {orig_manip:.4f} → {opt_manip:.4f}")
-    
+
     joint_path_final = joint_path_optimized
-    
+
     # 3. Generate velocity profiles (rad/s) for each trajectory segment
     segment_velocities: List[np.ndarray] = []
     for i in range(1, len(joint_path_final)):
@@ -115,19 +121,19 @@ def main() -> None:
         segment_duration: float = dt_list[i-1]
         segment_velocity: np.ndarray = joint_displacement / segment_duration
         segment_velocities.append(segment_velocity)
-    
+
     velocity_profiles = np.array(segment_velocities)  # Shape: (n_segments, 6)
-    
+
     # Display trajectory information
     print(f"\nTrajectory Summary:")
     print(f"  Timestamps: {timestamps}")
     print(f"  Segment durations: {dt_list}")
     print(f"  Velocity profiles shape: {velocity_profiles.shape}")
     print(f"  Max joint velocities: {np.max(np.abs(velocity_profiles), axis=0)}")
-    
+
     # Visualize velocity profiles
     _plot_velocity_profiles(velocity_profiles)
-    
+
     # Execute trajectory with simple velocity profiles (waypoints already optimized)
     print("\nExecuting time-optimal trajectory...")
     for seg_idx, seg_duration in enumerate(dt_list):
@@ -135,13 +141,13 @@ def main() -> None:
         print(f" Segment {seg_idx+1}: max(|vel|)={np.max(np.abs(segment_velocity)):.3f} rad/s for {seg_duration:.2f}s")
         velocity_func = lambda t, vel=segment_velocity: vel
         controller.joint_space_vel_ctrl(q_dot_func=velocity_func, duration=seg_duration)
-        
+
     print("Trajectory execution completed.")
     controller.go_home()
 
 def _plot_velocity_profiles(velocity_profiles: np.ndarray) -> None:
     """Plot joint velocity profiles for visualization.
-    
+
     Args:
         velocity_profiles: Array of shape (n_segments, 6) containing
                          velocity values for each joint in each segment
@@ -155,7 +161,6 @@ def _plot_velocity_profiles(velocity_profiles: np.ndarray) -> None:
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.show()
-    
+
 if __name__ == "__main__":
     sys.exit(main())
-

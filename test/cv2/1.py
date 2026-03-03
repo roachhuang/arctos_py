@@ -33,7 +33,7 @@ hsv_frame = cv2.cvtColor(bgr, cv2.COLOR_RGB2HSV)
 #cv2.circle(rgb, (cx, cy), 5, (255,255,255),3)
 
 ''' this ranges are bigger
-# Define the lower and upper bounds of the color red in the HSV color space        
+# Define the lower and upper bounds of the color red in the HSV color space
 lower_red = np.array([0, 50, 50], dtype=np.uint8)
 upper_red = np.array([10, 255, 255], dtype=np.uint8)
 mask1 = cv2.inRange(hsv_frame, lower_red, upper_red)

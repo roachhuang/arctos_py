@@ -16,15 +16,15 @@ DOF = 6
 
 def plan_traj_with_lfpb(p:np.ndarray)->tuple:
     """Plan a trajectory with linear segments and parabolic blends.
-    
+
     This function implements the Linear Functions with Parabolic Blends (LFPB) algorithm
     to generate a smooth trajectory between waypoints. It creates linear segments for
     constant velocity motion and parabolic blends for smooth acceleration/deceleration.
-    
+
     Args:
         p (ndarray): Array containing waypoints with timing information.
                     First column is time, remaining columns are joint angles or positions.
-    
+
     Returns:
         tuple: (v, a) where v is velocity array and a is acceleration array
     """
@@ -145,12 +145,12 @@ def plan_traj_with_lfpb(p:np.ndarray)->tuple:
     plt.title("Robot arm joints angle changes over time", fontsize=20, color="blue")
     plt.grid()
 
-    """        
+    """
     # Use CubicSpline interpolation
     splines = [CubicSpline(ts, p[:, col + 1]) for col in range(num_cols - 1)]
     for col in range(num_cols - 1):
         inputPoints[col] = splines[col](timeAxis)
-    
+
     for col in range(num_cols - 1):
         ax = fig.add_subplot(fig_row, fig_col, col + 1)
         ax.set_xlabel('Time in sec.')

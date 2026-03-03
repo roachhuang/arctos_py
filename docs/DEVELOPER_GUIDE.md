@@ -207,6 +207,6 @@ int readMoisture2() {
 
 ---
 
-**Last Updated**: December 2024  
-**Hardware Version**: v1.0  
+**Last Updated**: December 2024
+**Hardware Version**: v1.0
 **Firmware Version**: v1.0
