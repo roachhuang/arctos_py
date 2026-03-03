@@ -132,4 +132,7 @@ dmypy.json
 libfreenect2
 
 # Local IDE database cache files (can be very large)
-.vscode/*.db
+# VS Code internals
+.vscode/
+*.db
+*.ipch
