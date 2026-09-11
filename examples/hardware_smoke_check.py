@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from robot_tools.arctos.hardware_interface import ArctosCanHardwareInterface
+from robot_tools.models.arctos.hardware_interface import ArctosCanHardwareInterface
 
 
 def main() -> int:

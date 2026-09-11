@@ -5,12 +5,14 @@ This package provides tools for controlling a 6-DOF robot arm,
 including kinematics, trajectory planning, and serial communication.
 
 Modules:
+    models: Robot-specific model packages
     kinematics: Forward and inverse kinematics
-    controller: Robot motion control
-    serial: Communication with Arduino
-    trajectory: Path planning and interpolation
+    control: Motion control domain interfaces
+    planning: Path and timing planners
+    tasks: Task-level planning helpers
+    perception: Geometry/perception helpers
+    analysis: Diagnostics and metrics
     misc: Helper functions and utilities
-    arctos: Arctos profile metadata and conversion helpers
 """
 
 __version__ = '0.1.0'

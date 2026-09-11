@@ -4,15 +4,16 @@ import pandas as pd
 import numpy as np
 import sys
 # import pyvista
-from robot_tools.trajectory import plan_traj_with_lfpb, equations as polynom
+from robot_tools.control import PositionController
 from robot_tools.kinematics import (
     SmallRbtArm,
     std_dh_params,
     std_dh_tbl,
     apply_urdf_tool_correction,
 )
-from robot_tools.controller import PositionController
 from robot_tools.misc.signal_handler import setup_signal_handler
+from robot_tools.planning import plan_traj_with_lfpb
+import robot_tools.trajectory.equations as polynom
 from roboticstoolbox import DHRobot
 from spatialmath import SE3
 

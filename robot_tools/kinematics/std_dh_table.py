@@ -1,6 +1,7 @@
 
 from roboticstoolbox import RevoluteDH
 import numpy as np
+from .tooling import default_flange_to_tcp
 
 """Standard DH table for Arctos kinematics.
 
@@ -24,9 +25,9 @@ th1, th2, th3, th4, th5, th6 = OFFICIAL_DH_THETA_OFFSETS_RAD
 
 THETA_OFFSETS_RAD = (th1, th2, th3, th4, th5, th6)
 
-# Official DH already includes its end frame offset at joint 6 (`d6`), so keep
-# a neutral tool correction by default.
-DH_TO_URDF_TOOL = np.eye(4)
+# The controller-level API now targets the physical gripper-center TCP, 65 mm
+# ahead of the flange, so keep the RTB helper aligned with that convention.
+DH_TO_URDF_TOOL = default_flange_to_tcp(tool_length=65.0)
 
 # Explicit ROS<->official mapping layer.
 # q_official = ROS_TO_OFFICIAL_SIGN * q_ros + ROS_TO_OFFICIAL_OFFSET_RAD

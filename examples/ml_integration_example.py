@@ -6,10 +6,15 @@ This example shows how to integrate ML capabilities into your robot arm project.
 import numpy as np
 import cv2
 from robot_tools.kinematics import SmallRbtArm, std_dh_params
-from robot_tools.controller import RobotController
-from robot_tools.ml import MLVision, detect_and_plan_grasp
+from robot_tools.control import RobotController
 
 def main():
+    try:
+        from robot_tools.ml import MLVision, detect_and_plan_grasp
+    except ImportError:
+        print("robot_tools.ml is not installed in this repository; skipping ML demo.")
+        return
+
     # Initialize robot
     robot = SmallRbtArm(std_dh_params)
     controller = RobotController(robot)

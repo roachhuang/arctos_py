@@ -115,7 +115,7 @@ python pick_n_place.py
 
 - `robot_tools/`: Core functionality modules
   - `kinematics/`: Forward and inverse kinematics
-  - `controller/`: Robot motion control
+  - `control/`: Robot motion control
   - `serial/`: Communication with Arduino
   - `trajectory/`: Path planning and interpolation
   - `misc/`: Helper functions and utilities
@@ -183,7 +183,7 @@ This repository now includes an Arctos profile scaffold:
 Quick check:
 
 ```python
-from robot_tools.arctos import ARCTOS_6DOF_SPEC, axis_degrees_to_steps
+from robot_tools.models.arctos import ARCTOS_6DOF_SPEC, axis_degrees_to_steps
 
 # joint_1 / axis X
 x_axis = ARCTOS_6DOF_SPEC.axes[0]
@@ -194,7 +194,7 @@ print(steps)
 Recommended migration order:
 
 1. Replace small arm DH constants in `robot_tools/kinematics/std_dh_table.py` with Arctos geometry.
-2. Move hardcoded limits/rest poses from `robot_tools/kinematics/robotarm_class.py` and `robot_tools/controller/base_controller.py` to a selected robot profile.
+2. Move hardcoded limits/rest poses from `robot_tools/kinematics/robotarm_class.py` and `robot_tools/control/base.py` to a selected robot profile.
 3. Swap Arduino serial protocol (`robot_tools/serial/serial_class.py`) for your Arctos hardware transport (CAN/driver stack).
 
 ### CAN runtime
@@ -211,3 +211,38 @@ ros2 run urdf_to_dh generate_dh --ros-args -p urdf_file:=/home/roach/ros2_ws/src
 
 check catesian path in rviz, drag globe, to check target pose: 
   ros2 run tf2_ros tf2_echo base_link tool_link
+
+set_0:
+cansend can0 001#9293
+cansend can0 002#9294
+cansend can0 003#9295
+cansend can0 004#9296
+cansend can0 005#9297
+cansend can0 006#9298
+
+
+GCODE:
+  git clone https://github.com/ArctosRobotics/GcodeCANBus.git
+  python3 convert.py
+  python3 send.py --file <generated>.txt
+  python3 send.py --file verify_arc.txt --verbose --max-retries 5 --timeout 20 --no-speed-adjust
+
+  Use an existing tool chain: draw in SVG, convert to G-code path (G0/G1), then run convert.py and send.py.
+For smooth circles, set enough segment resolution (e.g., 50–200 segments) to avoid visible faceting.
+For text (“dog”), convert text→path→G-code with flattening (curve to line segments), then scale/offset to your workspace.
+Option A (best for you): Inkscape → G-code
+
+Open SVG in Inkscape.
+Convert text/paths:
+Path -> Object to Path
+Path -> Break Apart
+Install a G-code extension:
+J-Tech Photonics Laser Toolpath (free) or similar G-code output extension.
+Export settings:
+Use only G0/G1 (no Z if your converter is XY path only unless you want Z).
+Set units to mm.
+Reduce feed (F) for first tests (slow and safe).
+Save .gcode.
+Run:
+python3 convert.py your_file.gcode
+python3 send.py --file your_file.txt --no-speed-adjust

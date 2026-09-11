@@ -1,9 +1,9 @@
 import unittest
 import numpy as np
 
-from robot_tools.controller.base_controller import BaseController
-from robot_tools.arctos.hardware_interface import ArctosCanHardwareInterface
-from robot_tools.arctos.profile import ARCTOS_6DOF_SPEC
+from robot_tools.control.base import BaseController
+from robot_tools.models.arctos.hardware_interface import ArctosCanHardwareInterface
+from robot_tools.models.arctos.profile import ARCTOS_6DOF_SPEC
 
 
 class _FakeConn:

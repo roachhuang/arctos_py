@@ -10,11 +10,12 @@ Classes:
 import numpy as np
 from numpy import ndarray
 from spatialmath import SE3
-from scipy.optimize import least_squares
-from scipy.spatial.transform import Rotation as R
 
-from robot_tools.arctos.profile import ARCTOS_6DOF_SPEC
+from robot_tools.models.arctos.profile import ARCTOS_6DOF_SPEC
+from .numerical_ik import solve_bounded_ik
 from .robotarm_independent_class import RobotArm
+from .tooling import default_flange_to_tcp
+from .urdf_chain import forward_kinematics, geometric_jacobian
 
 class SmallRbtArm(RobotArm):
     """Small Robot Arm kinematics implementation.
@@ -92,9 +93,10 @@ class SmallRbtArm(RobotArm):
         T_w0 = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, robot_base_height], [0, 0, 0, 1]])
         self.T_w0_inv = np.linalg.inv(T_w0)
 
-        tool_length = 0.0
-        T_6c = np.array([[0, 0, 1, 0], [0, -1, 0, 0], [1, 0, 0, tool_length], [0, 0, 0, 1]])
-        self.T_6c_inv = np.linalg.inv(T_6c)
+        # Default TCP is the physical gripper-center point, 65 mm ahead of the flange.
+        tool_length = 65.0
+        self.T_flange_to_tcp = default_flange_to_tcp(tool_length=tool_length)
+        self.T_6c_inv = np.linalg.inv(self.T_flange_to_tcp)
         self._last_ik_solution = np.zeros(self.dof)
         self.T_dh_to_urdf = np.eye(4)
         self.T_urdf_to_dh = np.eye(4)
@@ -116,47 +118,69 @@ class SmallRbtArm(RobotArm):
         base_inertia = np.diag(self.joint_masses_kg)
         return base_inertia * extension_factor
 
-    def jacob0(self, q)->ndarray:
-        """Compute geometric Jacobian in base frame from the URDF joint chain.
+    def set_tool_transform(self, T_flange_to_tcp: ndarray) -> None:
+        """Set the active tool/TCP transform from flange frame to TCP frame."""
+        T_flange_to_tcp = np.asarray(T_flange_to_tcp, dtype=float)
+        if T_flange_to_tcp.shape != (4, 4):
+            raise ValueError("Tool transform must be a 4x4 homogeneous matrix.")
+        self.T_flange_to_tcp = T_flange_to_tcp
+        self.T_6c_inv = np.linalg.inv(self.T_flange_to_tcp)
+
+    def flange_to_tcp(self, T_base_flange: ndarray) -> ndarray:
+        """Map a base-frame flange pose to the active TCP pose."""
+        return np.asarray(T_base_flange, dtype=float) @ self.T_flange_to_tcp
+
+    def tcp_to_flange(self, T_base_tcp: ndarray) -> ndarray:
+        """Map a base-frame TCP pose to the corresponding flange pose."""
+        return np.asarray(T_base_tcp, dtype=float) @ self.T_6c_inv
+
+    def get_flange_pose(self, q)->ndarray:
+        """Return the base-frame flange pose from the URDF joint chain."""
+        return forward_kinematics(self.urdf_joint_origins_mm, self.urdf_joint_axes, q, self.th_offsets)
+
+    def get_tcp_pose(self, q)->ndarray:
+        """Return the base-frame TCP pose for the active tool transform."""
+        return self.flange_to_tcp(self.get_flange_pose(q))
+
+    def compute_jacobian(self, q, *, frame: str = "base", point: str = "tcp")->ndarray:
+        """Compute the geometric Jacobian for the active tool point.
 
         Args:
             q: Joint angles in radians (6x1)
+            frame: Output frame, either ``"base"`` or ``"body"``
+            point: Point of interest, either ``"tcp"`` or ``"flange"``
 
         Returns:
-            6x6 Jacobian matrix in world frame coordinates
+            6xN Jacobian matrix
         """
-        n = len(q)
-        J = np.zeros((6, n))
+        return geometric_jacobian(
+            self.urdf_joint_origins_mm,
+            self.urdf_joint_axes,
+            q,
+            self.th_offsets,
+            T_flange_to_tcp=self.T_flange_to_tcp,
+            frame=frame,
+            point=point,
+        )
 
-        # Compute joint axes/origins in base frame while traversing chain.
-        T = np.eye(4)
-        p_list = []
-        z_list = []
-        for i in range(n):
-            t_origin = np.eye(4)
-            t_origin[:3, 3] = self.urdf_joint_origins_mm[i]
-            T_joint = T @ t_origin
-            axis_local = self.urdf_joint_axes[i]
-            axis_base = T_joint[:3, :3] @ axis_local
-            axis_base = axis_base / np.linalg.norm(axis_base)
-            p_list.append(T_joint[:3, 3].copy())
-            z_list.append(axis_base)
+    def jacob0(self, q)->ndarray:
+        """Compatibility wrapper for the base-frame Jacobian at the active TCP."""
+        return self.compute_jacobian(q, frame="base", point="tcp")
 
-            theta = q[i] + self.th_offsets[i]
-            t_rot = np.eye(4)
-            t_rot[:3, :3] = R.from_rotvec(axis_local * theta).as_matrix()
-            T = T_joint @ t_rot
+    def convert_p_dc_to_tcp(self, p:tuple)->ndarray:
+        """
+        Convert a desk/cup pose to the robot base-frame TCP transform.
 
-        p_n = T[:3, 3]
+        Args:
+            p (tuple): A 6-element tuple containing (x, y, z, roll, pitch, yaw) in mm and radians.
 
-        # Compute Jacobian columns
-        for i in range(n):
-            z_i = z_list[i]
-            p_i = p_list[i]
-            J[:3, i] = np.cross(z_i, p_n - p_i)
-            J[3:, i] = z_i
+        Returns:
+            ndarray: 4x4 transformation matrix representing the TCP pose in the robot base frame.
+        """
 
-        return J
+        T_dc = SE3.Trans(p[0:3]) * SE3.RPY(p[3:6], order="zyx", unit="rad")
+        T_wc = self.T_wd @ T_dc.A
+        return self.T_w0_inv @ T_wc
 
     def convert_p_dc_to_T06(self, p:tuple)->ndarray:
         """
@@ -169,10 +193,7 @@ class SmallRbtArm(RobotArm):
             ndarray: 4x4 transformation matrix representing the pose in the robot's joint frame.
         """
 
-        T_dc = SE3.Trans(p[0:3]) * SE3.RPY(p[3:6], order="zyx", unit="rad")
-        T_wc = self.T_wd @ T_dc.A
-        T_06 = self.T_w0_inv @ T_wc @ self.T_6c_inv
-        return T_06
+        return self.tcp_to_flange(self.convert_p_dc_to_tcp(p))
 
     def limit_joint_angles(self, angles):
         """Limit joint angles to specified max/min values.
@@ -195,115 +216,55 @@ class SmallRbtArm(RobotArm):
         ]
 
     # @hlp.timer
-    def ik(self, T_06: ndarray) -> tuple | None:
-        """Numerical IK in ROS/URDF frame space."""
-        q_ros_min = np.array(self.min_qlimits, dtype=float)
-        q_ros_max = np.array(self.max_qlimits, dtype=float)
-        q_ros_mid = 0.5 * (q_ros_min + q_ros_max)
-        q_ros0 = np.clip(self._last_ik_solution.copy(), q_ros_min, q_ros_max)
-        q_ros_span = q_ros_max - q_ros_min
-
-        rng = np.random.default_rng(13)
-        q_seeds = [q_ros0, q_ros_mid, np.zeros(self.dof), q_ros_min, q_ros_max]
-        q_seeds.extend(
-            [
-                np.clip(q_ros0 + 0.15 * q_ros_span, q_ros_min, q_ros_max),
-                np.clip(q_ros0 - 0.15 * q_ros_span, q_ros_min, q_ros_max),
-                np.clip(q_ros_mid + 0.25 * q_ros_span, q_ros_min, q_ros_max),
-                np.clip(q_ros_mid - 0.25 * q_ros_span, q_ros_min, q_ros_max),
-            ]
+    def ik_flange(self, T_06: ndarray) -> tuple | None:
+        """Solve IK for a base-frame flange target."""
+        q_ros_sol = solve_bounded_ik(
+            self._fk_flange_model,
+            T_06,
+            self.min_qlimits,
+            self.max_qlimits,
+            q_hint=self._last_ik_solution.copy(),
         )
-        for _ in range(16):
-            q_seeds.append(rng.uniform(q_ros_min, q_ros_max))
-
-        r_des = T_06[:3, :3]
-        p_des = T_06[:3, 3]
-        pos_scale_mm = 50.0
-
-        def objective(q_ros):
-            t_cur = self.new_fk(q_ros)
-            p_err = (t_cur[:3, 3] - p_des) / pos_scale_mm
-            r_cur = t_cur[:3, :3]
-            r_err_mat = r_cur.T @ r_des
-            r_err = R.from_matrix(r_err_mat).as_rotvec()
-            return np.hstack((p_err, r_err))
-
-        best = None
-        best_cost = np.inf
-        for seed in q_seeds:
-            res = least_squares(
-                objective,
-                x0=np.clip(seed, q_ros_min, q_ros_max),
-                bounds=(q_ros_min, q_ros_max),
-                method="trf",
-                max_nfev=1200,
-                ftol=1e-10,
-                xtol=1e-10,
-                gtol=1e-10,
-            )
-            if res.cost < best_cost:
-                best_cost = res.cost
-                best = res
-
-        if best is None:
+        if q_ros_sol is None:
             return None
-
-        # Final local refinement from best seed.
-        refine = least_squares(
-            objective,
-            x0=np.clip(best.x, q_ros_min, q_ros_max),
-            bounds=(q_ros_min, q_ros_max),
-            method="trf",
-            max_nfev=800,
-            ftol=1e-12,
-            xtol=1e-12,
-            gtol=1e-12,
-        )
-        q_ros_sol = np.clip(refine.x if refine.cost <= best_cost else best.x, q_ros_min, q_ros_max)
-        q_ros_sol = np.clip(q_ros_sol, q_ros_min, q_ros_max)
-        t_sol = self.new_fk(q_ros_sol)
-        pos_err_mm = np.linalg.norm(t_sol[:3, 3] - T_06[:3, 3])
-        ori_err_deg = np.degrees(
-            np.linalg.norm(R.from_matrix(t_sol[:3, :3].T @ T_06[:3, :3]).as_rotvec())
-        )
-        if pos_err_mm > 20.0 or ori_err_deg > 20.0:
-            return None
-
         self._last_ik_solution = q_ros_sol
-        q_ros_sol = np.round(q_ros_sol, decimals=6)
         return tuple(q_ros_sol)
+
+    def ik_tcp(self, T_base_tcp: ndarray) -> tuple | None:
+        """Solve IK for a base-frame TCP target using the active tool transform."""
+        return self.ik_flange(self.tcp_to_flange(T_base_tcp))
+
+    def ik(self, T_06: ndarray) -> tuple | None:
+        """Compatibility wrapper: solve IK for a base-frame TCP target."""
+        return self.ik_tcp(T_06)
 
     # todo: fk taks care of qs wrt t06 instead of t0-cup. don't do the transformation in fk.
     # @hlp.timer
+    def fk_flange(self, q_rad:tuple) -> ndarray:
+        """
+        Return the base-frame flange pose for the joint configuration.
+        """
+        return self._fk_flange_model(q_rad)
+
+    def fk_tcp(self, q_rad:tuple) -> ndarray:
+        """Return the base-frame TCP pose for the joint configuration."""
+        return self.get_tcp_pose(q_rad)
+
     def fk(self, q_rad:tuple) -> ndarray:
-        """
-        arg:
-            q_rad(in rad) - joints value for the calculation of the forward kinematics
-        return:
-            Xfk - pos value for the calculation of the forward kinematics
-        """
-        return self.new_fk(q_rad)
+        """Compatibility wrapper: return the active TCP pose."""
+        return self.fk_tcp(q_rad)
 
     def new_fk(self, q_rad: tuple) -> ndarray:
-        """URDF-chain forward kinematics exposed as explicit API."""
-        return self._fk_urdf_model(q_rad)
+        """Backward-compatible alias for TCP-frame forward kinematics."""
+        return self.fk_tcp(q_rad)
 
     def _fk_dh_model(self, q_rad: ndarray) -> ndarray:
         """Backward-compatible entrypoint: runtime model uses URDF chain."""
-        return self._fk_urdf_model(q_rad)
+        return self._fk_flange_model(q_rad)
 
-    def _fk_urdf_model(self, q_rad: ndarray) -> ndarray:
-        """Forward kinematics from the exact URDF joint origins/axes."""
-        t = np.eye(4)
-        for i in range(self.dof):
-            theta = q_rad[i] + self.th_offsets[i]
-            t_origin = np.eye(4)
-            t_origin[:3, 3] = self.urdf_joint_origins_mm[i]
-            t_rot = np.eye(4)
-            axis_local = self.urdf_joint_axes[i]
-            t_rot[:3, :3] = R.from_rotvec(axis_local * theta).as_matrix()
-            t = t @ t_origin @ t_rot
-        return t
+    def _fk_flange_model(self, q_rad: ndarray) -> ndarray:
+        """Forward kinematics from the exact URDF joint origins/axes to the flange."""
+        return forward_kinematics(self.urdf_joint_origins_mm, self.urdf_joint_axes, q_rad, self.th_offsets)
 
         # # print('t: ', np.around(T, 2))
         # Xfk = np.zeros((6,), dtype=np.float64)

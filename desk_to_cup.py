@@ -3,7 +3,7 @@ from time import sleep, perf_counter
 import numpy as np
 from signal import signal, SIGINT
 from robot_tools.kinematics.robotarm_class import SmallRbtArm
-import robot_tools.controller.robot_controller as controller
+from robot_tools.control import RobotController
 import robot_tools.trajectory.traj_plan_lfpb as pt
 
 from roboticstoolbox import DHRobot, RevoluteDH
@@ -64,7 +64,7 @@ def main() -> None:
     )
     # create an instance of the robotarm.
     smallRobotArm = SmallRbtArm(std_dh_params)
-    rbt_controller = controller.RobotController(smRobot)
+    rbt_controller = RobotController(smRobot)
     smallRobotArm.controller = rbt_controller  # Assign the controller to the robot arm instance
 
     # there must be a delay here right after sieal is initialized

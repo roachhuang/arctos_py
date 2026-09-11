@@ -30,10 +30,11 @@ from robot_tools.kinematics import (
     std_dh_tbl,
     apply_urdf_tool_correction,
 )
-from robot_tools.controller import VelocityController
+from robot_tools.control import VelocityController
 from robot_tools.misc.signal_handler import setup_signal_handler
 import matplotlib.pyplot as plt
-from robot_tools.trajectory.path_optimizer import PathOptimizer
+from robot_tools.analysis import eigen_analysis
+from robot_tools.planning.path_optimization import PathOptimizer
 
 def main() -> None:
     """Main function for time-optimal trajectory planning demonstration.
@@ -108,8 +109,8 @@ def main() -> None:
     # Display optimization results
     print("Manipulability improvement:")
     for i, (original, optimized) in enumerate(zip(joint_path_rad, joint_path_optimized)):
-        orig_manip: float = path_optimizer.eigen_analysis(original)['manipulability']
-        opt_manip: float = path_optimizer.eigen_analysis(optimized)['manipulability']
+        orig_manip: float = eigen_analysis(smRobot, original)['manipulability']
+        opt_manip: float = eigen_analysis(smRobot, optimized)['manipulability']
         print(f"  Waypoint {i}: {orig_manip:.4f} → {opt_manip:.4f}")
 
     joint_path_final = joint_path_optimized

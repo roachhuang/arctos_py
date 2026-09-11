@@ -4,8 +4,9 @@ This example demonstrates how to use the separated position and velocity control
 """
 
 import numpy as np
-from robot_tools.kinematics import SmallRbtArm, std_dh_params
-from robot_tools.controller import VelocityController, PositionController, RobotController
+from robot_tools.control import PositionController, RobotController, VelocityController
+from robot_tools.kinematics import std_dh_params
+from robot_tools.models.arctos import SmallRbtArm
 
 def main():
     # Create robot model
@@ -29,11 +30,11 @@ def main():
     pos_controller = PositionController(robot)
 
     # Move to specific joint angles
-    target_angles = (10, -45, 30, 0, -90, 0)
+    target_angles = tuple(np.radians([10, -45, 30, 0, -90, 0]))
     pos_controller.move_to_joint_angles(target_angles, optimize_path=True)
 
     # Move to Cartesian pose
-    target_pose = [200, 100, 150, 0, 90, 0]  # [x, y, z, rx, ry, rz]
+    target_pose = [200, 100, 150, 0, np.radians(90), 0]
     pos_controller.move_to_pose(target_pose, optimize_path=True)
 
     pos_controller.go_home()

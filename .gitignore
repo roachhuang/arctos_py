@@ -63,6 +63,9 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
+# Run logs
+logs/
+
 # Flask stuff:
 instance/
 .webassets-cache
@@ -108,6 +111,7 @@ celerybeat.pid
 .venv
 env/
 venv/
+myenv/
 ENV/
 env.bak/
 venv.bak/

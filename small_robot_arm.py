@@ -9,10 +9,10 @@ from robot_tools.kinematics import (
     std_dh_tbl,
     apply_urdf_tool_correction,
 )
-from robot_tools.controller import PositionController
-from robot_tools.trajectory import Interp
-from robot_tools.trajectory.path_optimizer import PathOptimizer
+from robot_tools.control import FeedforwardController, PositionController
 from robot_tools.misc.signal_handler import setup_signal_handler
+from robot_tools.planning import Interp
+from robot_tools.planning.path_optimization import PathOptimizer
 
 from roboticstoolbox import DHRobot
 from spatialmath import SE3
@@ -40,8 +40,6 @@ Create a Virtual Environment
 python -m venv myenv
 source myenv/bin/activate  # Linux/macOS
 """
-
-from robot_tools.controller import FeedforwardController
 
 # controller = FeedforwardController(robot)
 # controller.enable_compensation(gravity=True, friction=True)
@@ -71,7 +69,7 @@ def main() -> None:
 
     # create an instance of the robotarm.
     smallRobotArm = SmallRbtArm(std_dh_params)
-    controller = PositionController(smRobot)
+    controller = PositionController(smallRobotArm)
     interp = Interp()
     # Set up signal handler for graceful exit on Ctrl+C
     setup_signal_handler(controller)
@@ -94,8 +92,11 @@ def main() -> None:
         raise RuntimeError(
             f"Zero-pose IK residual too large: pos_err={pos_err:.6f} mm, ori_err={ori_err:.6e}"
         )
+    controller.robot_init_angles = tuple(float(v) for v in j.q)
+    controller.robot_rest_angles = controller.robot_init_angles
+    controller.current_angles = controller.robot_init_angles
     controller.move_to_angles(j.q, header="g", ack=True)
-    print(f"zero joint pose: {smallRobotArm.T2Pose(T.A)}")
+    print(f"zero joint pose: {smallRobotArm.T2Pose(smallRobotArm.fk(zero_j))}")
 
     # there must be a delay here right after sieal is initialized
     sleep(1)  # don't remove this line!!!
@@ -121,34 +122,55 @@ def main() -> None:
         ])
         then convert the R into degrees in 'ZYZ' sequence
     """
-    # end-effector pose = the position and orientation of the robot's last link (often frame 6) relative to the robot's base frame (frame 0).
-    home_pose = smallRobotArm.T2Pose(T.A)
+    # Build a conservative flange-space showcase path anchored to the real home
+    # pose and sized to the published workspace envelope (units in mm).
+    home_pose = smallRobotArm.T2Pose(smallRobotArm.fk(zero_j))
+    home_flange_pose = np.array(smallRobotArm.T2Pose(smallRobotArm.fk_flange(zero_j)), dtype=np.float64)
+    hx, hy, hz, ha, hb, hc = home_flange_pose
+
+    min_showcase_z = max(hz - 10.0, 90.0)
+    max_showcase_z = hz + 110.0
+
+    def safe_pose(dx, dy, dz, da=0.0, db=0.0, dc=0.0):
+        z = float(np.clip(hz + dz, min_showcase_z, max_showcase_z))
+        return (
+            hx + dx,
+            hy + dy,
+            z,
+            ha + da,
+            hb + db,
+            hc + dc,
+        )
 
     poses0 = np.array(
         [
-            # Home (x, y, z, ZYZ Euler in rad)
-            #(-0.0000, -284.2400, 568.5601, 0.0, 0.000000, 0.000000),
-            (258, -67, 367, 0.360, 1.042, 1.780),
-            # Smooth wrist-active showcase to excite J4/J5/J6
-            # (1.9151, -287.2627, 573.8174, 1.051444, 0.168471, -1.052569),
-            # (3.8691, -290.1662, 579.0181, 1.043408, 0.335634, -1.061411),
-            # (5.8598, -292.9497, 584.1603, 1.029802, 0.500133, -1.080938),
-            # (7.8126, -292.9042, 584.1603, 0.389317, 0.270210, -0.391110),
-            # (9.7651, -292.8456, 584.1603, -0.726787, 0.336793, 0.773603),
-            # (11.7172, -292.7740, 584.1603, -1.124646, 0.609346, 1.221696),
-            # (11.8097, -295.0842, 556.0029, -1.432592, 0.121137, 1.474369),
-            # (11.7817, -294.3860, 527.7593, 2.170509, 0.385928, -2.129040),
-            # (11.6337, -290.6872, 499.7507, 2.149931, 0.875769, -2.050941),
-            # (11.6337, -290.6872, 499.7507, 2.383647, 0.617244, -2.365496),
-            # (11.6337, -290.6872, 499.7507, 2.887518, 0.449248, -2.944462),
-            # (11.6337, -290.6872, 499.7507, -2.713956, 0.480187, 2.583352),
-            # (9.8062, -294.0771, 523.3593, -2.614359, 0.305248, 2.580693),
-            # (7.8771, -295.3208, 547.1709, -2.338359, 0.119774, 2.354759),
-            # (5.8889, -294.4073, 570.9927, -0.099837, 0.100497, 0.119337),
-            # (3.8807, -291.0355, 570.2284, -0.099743, 0.066999, 0.112855),
-            # (1.9177, -287.6461, 569.4176, -0.099687, 0.033500, 0.106298),
-            # Back Home
-            (-0.0000, -284.2400, 568.5601, 0.000000, 0.000000, 0.000000),
+            safe_pose(0.0, 0.0, 0.0),
+            safe_pose(12.0, 0.0, 34.0, -0.04, 0.05, 0.06),
+            safe_pose(26.0, 16.0, 60.0, -0.10, 0.08, 0.12),
+            safe_pose(42.0, 34.0, 82.0, -0.16, 0.10, 0.20),
+            safe_pose(58.0, 56.0, 98.0, -0.24, 0.10, 0.30),
+            safe_pose(72.0, 78.0, 104.0, -0.30, 0.08, 0.40),
+            safe_pose(80.0, 92.0, 90.0, -0.34, 0.06, 0.50),
+            safe_pose(76.0, 96.0, 66.0, -0.36, 0.02, 0.56),
+            safe_pose(62.0, 84.0, 42.0, -0.32, -0.02, 0.50),
+            safe_pose(40.0, 60.0, 24.0, -0.24, -0.06, 0.36),
+            safe_pose(14.0, 28.0, 16.0, -0.14, -0.06, 0.20),
+            safe_pose(-14.0, -6.0, 22.0, -0.04, -0.04, 0.06),
+            safe_pose(-38.0, -40.0, 40.0, 0.04, 0.00, -0.04),
+            safe_pose(-58.0, -68.0, 62.0, 0.12, 0.04, -0.14),
+            safe_pose(-72.0, -88.0, 84.0, 0.18, 0.08, -0.24),
+            safe_pose(-78.0, -96.0, 98.0, 0.24, 0.10, -0.32),
+            safe_pose(-70.0, -90.0, 88.0, 0.22, 0.10, -0.28),
+            safe_pose(-50.0, -68.0, 64.0, 0.16, 0.08, -0.18),
+            safe_pose(-24.0, -34.0, 34.0, 0.08, 0.06, -0.08),
+            safe_pose(0.0, 0.0, 14.0, 0.04, 0.04, 0.04),
+            safe_pose(0.0, 0.0, 0.0, 0.12, -0.04, 0.20),
+            safe_pose(0.0, 0.0, 0.0, 0.20, -0.08, 0.38),
+            safe_pose(0.0, 0.0, 0.0, 0.08, 0.08, 0.54),
+            safe_pose(0.0, 0.0, 0.0, -0.08, 0.10, 0.34),
+            safe_pose(0.0, 0.0, 0.0, -0.16, 0.04, 0.12),
+            safe_pose(0.0, 0.0, 0.0, -0.06, -0.04, -0.06),
+            safe_pose(0.0, 0.0, 0.0),
         ],
         dtype=np.float64,
     )
@@ -166,8 +188,9 @@ def main() -> None:
     # # Append the final pose
     # T_inter_poses.append(smallRobotArm.pose2T(poses0[-1]))
 
-    # Build trajectory with only waypoints
-    T_waypoints = [smallRobotArm.pose2T(pose) for pose in poses0]
+    # Build trajectory from legacy flange waypoints, then convert to TCP targets.
+    T_flange_waypoints = [smallRobotArm.pose2T(pose) for pose in poses0]
+    T_waypoints = [smallRobotArm.flange_to_tcp(T_flange) for T_flange in T_flange_waypoints]
     T_se3_waypoints = [SE3(T) for T in T_waypoints]
 
     # Smooth directly between waypoints

@@ -44,5 +44,3 @@ class Interp:
             smooth_pose = smoothed[-1].interp(path[i], alpha)
             smoothed.append(smooth_pose)
         return smoothed
-
-

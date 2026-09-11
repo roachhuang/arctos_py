@@ -18,7 +18,7 @@ class TestArctosNumericIK(unittest.TestCase):
 
     def _assert_round_trip(self, joints_rad, pos_tol_mm=2.0, ori_tol_deg=2.0):
         t_target = self.robot.fk(joints_rad)
-        ik_solution = self.robot.ik(t_target)
+        ik_solution = self.robot.ik_tcp(t_target)
         self.assertIsNotNone(ik_solution, msg=f"IK failed for sample {joints_rad}")
 
         t_recovered = self.robot.fk(ik_solution)
@@ -86,7 +86,7 @@ class TestArctosNumericIK(unittest.TestCase):
         t_unreachable[:3, :3] = R.from_euler("xyz", [20.0, -30.0, 45.0], degrees=True).as_matrix()
         t_unreachable[:3, 3] = np.array([5000.0, -4000.0, 3000.0])  # far outside workspace
 
-        ik_solution = self.robot.ik(t_unreachable)
+        ik_solution = self.robot.ik_tcp(t_unreachable)
         self.assertIsNone(ik_solution)
 
 
