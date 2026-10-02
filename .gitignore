@@ -140,3 +140,5 @@ libfreenect2
 .vscode/
 *.db
 *.ipch
+# Separate upstream clone (ArctosRobotics/GcodeCANBus) with its own .git
+GcodeCANBus/
