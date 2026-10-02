@@ -23,13 +23,7 @@ import numpy as np
 import sys
 from typing import List, Tuple, Dict, Any
 
-from roboticstoolbox import DHRobot
-from robot_tools.kinematics import (
-    SmallRbtArm,
-    std_dh_params,
-    std_dh_tbl,
-    apply_urdf_tool_correction,
-)
+from robot_tools.kinematics import ArctosArm, mdh_params
 from robot_tools.control import VelocityController
 from robot_tools.misc.signal_handler import setup_signal_handler
 import matplotlib.pyplot as plt
@@ -57,11 +51,11 @@ def main() -> None:
     np.set_printoptions(precision=2, suppress=True)
 
     # Initialize robot models and controller
-    smRobot = DHRobot(std_dh_tbl, name="smallRobotArm")
-    apply_urdf_tool_correction(smRobot)
-    smallRobotArm = SmallRbtArm(std_dh_params)
-    controller = VelocityController(smRobot)
-    path_optimizer = PathOptimizer(smRobot)
+    # ArctosArm is the single model (ROS frame / joints, same as its IK); a DHRobot built from
+    # the MDH table would use the official base frame and joint angles.
+    arctos_arm = ArctosArm(mdh_params)
+    controller = VelocityController(arctos_arm)
+    path_optimizer = PathOptimizer(arctos_arm)
 
     # Setup signal handling for graceful shutdown
     setup_signal_handler(controller)
@@ -87,14 +81,14 @@ def main() -> None:
 
     # Move to initial position
     initial_pose = tuple(cartesian_path[0])
-    T_06_initial: np.ndarray = smallRobotArm.convert_p_dc_to_T06(initial_pose)
-    initial_joints_rad = smallRobotArm.ik(T_06_initial)
+    T_06_initial: np.ndarray = arctos_arm.convert_p_dc_to_T06(initial_pose)
+    initial_joints_rad = arctos_arm.ik(T_06_initial)
     controller.move_to_angles(initial_joints_rad)
     input("Press Enter to start time-optimal trajectory execution...")
 
     # Convert Cartesian waypoints to joint space
     joint_path_rad: List[Tuple[float, ...]] = [
-        smallRobotArm.ik(smallRobotArm.convert_p_dc_to_T06(tuple(pose)))
+        arctos_arm.ik(arctos_arm.convert_p_dc_to_T06(tuple(pose)))
         for pose in cartesian_path
     ]
     joint_path_rad = np.array(joint_path_rad, dtype=float)
@@ -109,8 +103,8 @@ def main() -> None:
     # Display optimization results
     print("Manipulability improvement:")
     for i, (original, optimized) in enumerate(zip(joint_path_rad, joint_path_optimized)):
-        orig_manip: float = eigen_analysis(smRobot, original)['manipulability']
-        opt_manip: float = eigen_analysis(smRobot, optimized)['manipulability']
+        orig_manip: float = eigen_analysis(arctos_arm, original)['manipulability']
+        opt_manip: float = eigen_analysis(arctos_arm, optimized)['manipulability']
         print(f"  Waypoint {i}: {orig_manip:.4f} → {opt_manip:.4f}")
 
     joint_path_final = joint_path_optimized

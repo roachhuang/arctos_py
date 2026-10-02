@@ -2,7 +2,7 @@ from time import sleep, perf_counter
 # import logging
 import numpy as np
 from signal import signal, SIGINT
-from robot_tools.kinematics.robotarm_class import SmallRbtArm
+from robot_tools.kinematics.robotarm_class import ArctosArm
 from robot_tools.control import RobotController
 import robot_tools.trajectory.traj_plan_lfpb as pt
 
@@ -30,21 +30,21 @@ std_dh_table = [
     RevoluteDH(d=d6, a=0, alpha=0),  # joint 6
 ]
 
-smallRobotArm = None  # Declare at module level
+arctos_arm = None  # Declare at module level
 def handler(signum, frame):
     """
     Signal handler to gracefully exit the program on Ctrl+C.
     """
     print("\nSignal received, exiting gracefully...")
-    if smallRobotArm is not None:
-        smallRobotArm.go_home()  # Move the robot arm to home position
+    if arctos_arm is not None:
+        arctos_arm.go_home()  # Move the robot arm to home position
     exit(0)  # Exit the program
 
 def main() -> None:
-    global smallRobotArm  # Tell Python to use the global variable
+    global arctos_arm  # Tell Python to use the global variable
     signal(SIGINT, handler)
     # Create a custom robot object based on my DH parameters for std dh tbl.
-    smRobot = DHRobot(std_dh_table, name="smallRobotArm")
+    smRobot = DHRobot(std_dh_table, name="arctos_arm")
     print("Reach of the robot:", smRobot.reach)
     print("nbranches", smRobot.nbranches)
     print("is spherical:", smRobot.isspherical())
@@ -63,33 +63,33 @@ def main() -> None:
         ]
     )
     # create an instance of the robotarm.
-    smallRobotArm = SmallRbtArm(std_dh_params)
+    arctos_arm = ArctosArm(std_dh_params)
     rbt_controller = RobotController(smRobot)
-    smallRobotArm.controller = rbt_controller  # Assign the controller to the robot arm instance
+    arctos_arm.controller = rbt_controller  # Assign the controller to the robot arm instance
 
     # there must be a delay here right after sieal is initialized
     sleep(1)  # don't remove this line!!!
-    smallRobotArm.controller.enable()  # enable the robot arm
+    arctos_arm.controller.enable()  # enable the robot arm
     sleep(1)
     # calibration
-    # smallRobotArm.calibrate()
-    # smallRobotArm.conn._event_ok2send.clear()
+    # arctos_arm.calibrate()
+    # arctos_arm.conn._event_ok2send.clear()
     # print("[DEBUG] Waiting for ack...")
     # sleep(2)
 
     # P_desk_to_cup
     p = (-160, 150, 35, 0.0, 0.0, np.radians(35.0))
-    T_06 = smallRobotArm.convert_p_dc_to_T06(p)
+    T_06 = arctos_arm.convert_p_dc_to_T06(p)
     j = smRobot.ikine_LM(SE3(T_06), q0=np.ones(smRobot.n))
     if not j.success:
         print("IK solution failed!!!")
         exit(1)
 
     kine_j = j.q
-    # j= smallRobotArm.ik(T0_6)
-    smallRobotArm.controller.move_to_angles(kine_j, header="g", ack=True)
+    # j= arctos_arm.ik(T0_6)
+    arctos_arm.controller.move_to_angles(kine_j, header="g", ack=True)
     input("Press Enter to continue...")
-    smallRobotArm.controller.go_home()
+    arctos_arm.controller.go_home()
 
 if __name__ == "__main__":
     main()

@@ -274,12 +274,12 @@ def run_live_circular(
 ) -> int:
     """Run a real circular-motion check using live hardware and report metrics."""
     try:
-        from robot_tools.kinematics import SmallRbtArm, std_dh_params
+        from robot_tools.kinematics import ArctosArm, mdh_params
     except Exception as exc:
         print(f"Live mode requires project kinematics modules: {type(exc).__name__}: {exc}")
         return 2
 
-    robot = SmallRbtArm(std_dh_params)
+    robot = ArctosArm(mdh_params)
     ctrl = VelocityController(robot, conn=None)
     print("Connecting and enabling controller...")
     try:

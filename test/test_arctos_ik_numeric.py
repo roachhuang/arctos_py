@@ -2,13 +2,13 @@ import unittest
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
-from robot_tools.kinematics.robotarm_class import SmallRbtArm
-from robot_tools.kinematics.std_dh_table import std_dh_params
+from robot_tools.kinematics.robotarm_class import ArctosArm
+from robot_tools.kinematics.mdh_table import mdh_params
 
 
 class TestArctosNumericIK(unittest.TestCase):
     def setUp(self):
-        self.robot = SmallRbtArm(std_dh_params)
+        self.robot = ArctosArm(mdh_params)
 
     def _pose_error(self, t_a, t_b):
         pos_err_mm = np.linalg.norm(t_a[:3, 3] - t_b[:3, 3])

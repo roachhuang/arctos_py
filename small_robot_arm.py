@@ -4,15 +4,15 @@ import numpy as np
 # import pyvista
 # preferred - use absolute imports for package structure
 from robot_tools.kinematics import (
-    SmallRbtArm,
-    std_dh_params,
-    std_dh_tbl,
+    ArctosArm,
+    mdh_params,
+    mdh_tbl,
     apply_urdf_tool_correction,
 )
-from robot_tools.control import FeedforwardController, PositionController
+from robot_tools.kinematics.mdh_table import mdh_fkine_ros, mdh_ikine_ros
+from robot_tools.control import PositionController
 from robot_tools.misc.signal_handler import setup_signal_handler
 from robot_tools.planning import Interp
-from robot_tools.planning.path_optimization import PathOptimizer
 
 from roboticstoolbox import DHRobot
 from spatialmath import SE3
@@ -51,14 +51,15 @@ source myenv/bin/activate  # Linux/macOS
 # controller.set_compensation_parameters(gravity_scale=0.9)
 
 
-# smallRobotArm = None  # Declare at module level
+# arctos_arm = None  # Declare at module level
 
 def main() -> None:
     logging.basicConfig()
     np.set_printoptions(precision=2, suppress=True)
 
-    # Create a custom robot object based on my DH parameters for std dh tbl.
-    smRobot = DHRobot(std_dh_tbl, name="arctos")
+    # RTB model from the modified-DH table. It uses the official base frame and joint angles;
+    # go through mdh_fkine_ros / mdh_ikine_ros to compare with ArctosArm (ROS frame / joints).
+    smRobot = DHRobot(mdh_tbl, name="arctos")
     apply_urdf_tool_correction(smRobot)
     print("Reach of the robot:", smRobot.reach)
     print("nbranches", smRobot.nbranches)
@@ -68,8 +69,8 @@ def main() -> None:
     smRobot.ets()
 
     # create an instance of the robotarm.
-    smallRobotArm = SmallRbtArm(std_dh_params)
-    controller = PositionController(smallRobotArm)
+    arctos_arm = ArctosArm(mdh_params)
+    controller = PositionController(arctos_arm)
     interp = Interp()
     # Set up signal handler for graceful exit on Ctrl+C
     setup_signal_handler(controller)
@@ -81,35 +82,35 @@ def main() -> None:
 
     # zero positon (see fig1)
     zero_j = (0, 0, 0, 0, 0, 0)
-    T = smRobot.fkine(np.radians(zero_j))
-    j = smRobot.ikine_LM(SE3(T), q0=np.zeros(smRobot.n), ilimit=200, slimit=100)
-    if not j.success:
+    T = mdh_fkine_ros(smRobot, np.radians(zero_j))
+    j_q, j = mdh_ikine_ros(smRobot, T, q0_ros=np.zeros(smRobot.n), ilimit=200, slimit=100)
+    if j_q is None:
         raise RuntimeError("Zero-pose IK failed.")
-    t_chk = smRobot.fkine(j.q).A
-    pos_err = np.linalg.norm(t_chk[:3, 3] - T.A[:3, 3])
-    ori_err = np.linalg.norm(t_chk[:3, :3] - T.A[:3, :3])
+    t_chk = mdh_fkine_ros(smRobot, j_q)
+    pos_err = np.linalg.norm(t_chk[:3, 3] - T[:3, 3])
+    ori_err = np.linalg.norm(t_chk[:3, :3] - T[:3, :3])
     if pos_err > 1e-3 or ori_err > 1e-6:
         raise RuntimeError(
             f"Zero-pose IK residual too large: pos_err={pos_err:.6f} mm, ori_err={ori_err:.6e}"
         )
-    controller.robot_init_angles = tuple(float(v) for v in j.q)
+    controller.robot_init_angles = tuple(float(v) for v in j_q)
     controller.robot_rest_angles = controller.robot_init_angles
     controller.current_angles = controller.robot_init_angles
-    controller.move_to_angles(j.q, header="g", ack=True)
-    print(f"zero joint pose: {smallRobotArm.T2Pose(smallRobotArm.fk(zero_j))}")
+    controller.move_to_angles(j_q, header="g", ack=True)
+    print(f"zero joint pose: {arctos_arm.T2Pose(arctos_arm.fk(zero_j))}")
 
     # there must be a delay here right after sieal is initialized
     sleep(1)  # don't remove this line!!!
     controller.enable()  # enable the robot arm
     sleep(1)
     # calibration
-    # smallRobotArm.calibrate()
-    # smallRobotArm.conn._event_ok2send.clear()
+    # arctos_arm.calibrate()
+    # arctos_arm.conn._event_ok2send.clear()
     # print("[DEBUG] Waiting for ack...")
     # sleep(2)
 
-    # T = smallRobotArm.fk(smallRobotArm.robot_rest_angles)
-    # print(f"rest pose: {smallRobotArm.T2Pose(T)}")
+    # T = arctos_arm.fk(arctos_arm.robot_rest_angles)
+    # print(f"rest pose: {arctos_arm.T2Pose(T)}")
 
     """
     these end-effector posese are wrt frame{0}
@@ -124,8 +125,8 @@ def main() -> None:
     """
     # Build a conservative flange-space showcase path anchored to the real home
     # pose and sized to the published workspace envelope (units in mm).
-    home_pose = smallRobotArm.T2Pose(smallRobotArm.fk(zero_j))
-    home_flange_pose = np.array(smallRobotArm.T2Pose(smallRobotArm.fk_flange(zero_j)), dtype=np.float64)
+    home_pose = arctos_arm.T2Pose(arctos_arm.fk(zero_j))
+    home_flange_pose = np.array(arctos_arm.T2Pose(arctos_arm.fk_flange(zero_j)), dtype=np.float64)
     hx, hy, hz, ha, hb, hc = home_flange_pose
 
     min_showcase_z = max(hz - 10.0, 90.0)
@@ -178,63 +179,64 @@ def main() -> None:
     # T_inter_poses=[]
     # # Loop through consecutive pairs and interpolate
     # for i in range(len(poses0) - 1):
-    #     start_pose = smallRobotArm.pose2T(poses0[i])
-    #     end_pose = smallRobotArm.pose2T(poses0[i + 1])
+    #     start_pose = arctos_arm.pose2T(poses0[i])
+    #     end_pose = arctos_arm.pose2T(poses0[i + 1])
 
     #     T_inter_poses.append(start_pose)  # Keep the original
     #     interpolated = interp.interpolate_poses(SE3(start_pose), SE3(end_pose), num_poses=5)
     #     T_inter_poses.extend(interpolated)
 
     # # Append the final pose
-    # T_inter_poses.append(smallRobotArm.pose2T(poses0[-1]))
+    # T_inter_poses.append(arctos_arm.pose2T(poses0[-1]))
 
     # Build trajectory from legacy flange waypoints, then convert to TCP targets.
-    T_flange_waypoints = [smallRobotArm.pose2T(pose) for pose in poses0]
-    T_waypoints = [smallRobotArm.flange_to_tcp(T_flange) for T_flange in T_flange_waypoints]
+    T_flange_waypoints = [arctos_arm.pose2T(pose) for pose in poses0]
+    T_waypoints = [arctos_arm.flange_to_tcp(T_flange) for T_flange in T_flange_waypoints]
     T_se3_waypoints = [SE3(T) for T in T_waypoints]
 
     # Smooth directly between waypoints
     T_smooth_poses = interp.smooth_pose_path(T_se3_waypoints, alpha=0.3)
 
     q = (1.2915, 0.0349, 0.75, 0.29655, 1.16877, -1.3955)
-    myfk=smallRobotArm.fk(q)
-    fk= smRobot.fkine(q).A
+    myfk=arctos_arm.fk(q)
+    fk = mdh_fkine_ros(smRobot, q)  # same ROS frame / joints as arctos_arm.fk (DH link lengths differ by a few mm)
 
     q_seed = np.zeros(smRobot.n, dtype=float)
 
     for T_se3 in T_se3_waypoints: # T_smooth_poses:
         # poses' coordiation system is end-effector's wrt world frame.
-        # T_0E = smallRobotArm.pose2T(pose, seq="zyz")
+        # T_0E = arctos_arm.pose2T(pose, seq="zyz")
 
         # euler angles ZYZ according to smallrobot arm's demo
-        # my_kine_j = smallRobotArm.ik(T_se3.A)
+        # my_kine_j = arctos_arm.ik(T_se3.A)
                
         # Prefer the project IK (URDF-consistent frame handling + multi-start).
-        kine_j = smallRobotArm.ik(T_se3.A)
+        kine_j = arctos_arm.ik(T_se3.A)
 
         # Fallback to RTB solver if needed.
         if kine_j is None:
             seeds = [q_seed, np.zeros(smRobot.n), np.ones(smRobot.n)]
             ik_sol = None
             for seed in seeds:
-                cand = smRobot.ikine_LM(SE3(T_se3), q0=seed, ilimit=500, slimit=200)
-                q_cand = cand.q
-                t_chk = smRobot.fkine(q_cand).A
+                q_cand, cand = mdh_ikine_ros(smRobot, T_se3.A, q0_ros=seed, ilimit=500, slimit=200)
+                if q_cand is None:
+                    continue
+                t_chk = mdh_fkine_ros(smRobot, q_cand)
                 pos_err = np.linalg.norm(t_chk[:3, 3] - T_se3.A[:3, 3])
                 ori_err = np.linalg.norm(t_chk[:3, :3] - T_se3.A[:3, :3])
                 if pos_err <= 5.0 and ori_err <= 1e-2:
-                    ik_sol = cand
+                    ik_sol = q_cand
                     break
             if ik_sol is None:
                 print("IK solution failed!!!")
                 continue
-            kine_j = ik_sol.q
+            kine_j = ik_sol
 
         kine_j = np.array(kine_j, dtype=float)
         q_seed = kine_j.copy()
 
         # cross comparison of ik results from both libraries
-        # myfk_T = smallRobotArm.fk(kine_j)
+        # myfk_T = arctos_arm.fk(kine_j)
         # fkine_T = smRobot.fkine(np.radians(my_kine_j))
         # if not np.allclose(fkine_T.A, myfk_T, rtol=1e-2, atol=1e-2):
         #     print(myfk_T)
@@ -256,7 +258,7 @@ def main() -> None:
         # joint_path_safe = path_optimizer.optimize_manipulability_path(linear_joint_path, min_manipulability=0.05)
 
         # # Step 2: Align with inertia-based "easy" direction (energy efficiency)
-        # M = smallRobotArm.inertia(np.radians(kine_j))  # 6x6 joint-space inertia matrix
+        # M = arctos_arm.inertia(np.radians(kine_j))  # 6x6 joint-space inertia matrix
         # eigvals, eigvecs = np.linalg.eig(M)
         # easy_direction = eigvecs[:, np.argmin(eigvals)]  # Minimum inertia direction
         # joint_path_final = path_optimizer.align_path_to_vector(joint_path_safe, easy_direction, strength=0.3)

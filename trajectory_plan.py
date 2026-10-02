@@ -6,11 +6,12 @@ import sys
 # import pyvista
 from robot_tools.control import PositionController
 from robot_tools.kinematics import (
-    SmallRbtArm,
-    std_dh_params,
-    std_dh_tbl,
+    ArctosArm,
+    mdh_params,
+    mdh_tbl,
     apply_urdf_tool_correction,
 )
+from robot_tools.kinematics.mdh_table import mdh_fkine_ros
 from robot_tools.misc.signal_handler import setup_signal_handler
 from robot_tools.planning import plan_traj_with_lfpb
 import robot_tools.trajectory.equations as polynom
@@ -24,8 +25,8 @@ def main() -> None:
     logging.basicConfig()
     np.set_printoptions(precision=2, suppress=True)
 
-    # Create a custom robot object based on my DH parameters for std dh tbl.
-    smRobot = DHRobot(std_dh_tbl, name="smallRobotArm")
+    # RTB model from the modified-DH table (official base frame / joints); reference only.
+    smRobot = DHRobot(mdh_tbl, name="arctos_arm")
     apply_urdf_tool_correction(smRobot)
     print("Reach of the robot:", smRobot.reach)
     print("nbranches", smRobot.nbranches)
@@ -35,8 +36,8 @@ def main() -> None:
     smRobot.ets()
 
     # create an instance of the robotarm.
-    smallRobotArm = SmallRbtArm(std_dh_params)
-    controller = PositionController(smRobot)
+    arctos_arm = ArctosArm(mdh_params)
+    controller = PositionController(arctos_arm)
     setup_signal_handler(controller)
 
     # these values derived from fig 10 of my smallrobotarm notebook
@@ -46,23 +47,23 @@ def main() -> None:
 
     # zero positon (see fig1)
     zero_j = (0, 0, 0, 0, 0, 0)
-    T = smRobot.fkine(np.radians(zero_j))
-    # j=smallRobotArm.ik(T.A)
-    # smallRobotArm.move_to_angles(j)
-    print(f"zero joint pose: {smallRobotArm.T2Pose(T.A)}")
+    T = mdh_fkine_ros(smRobot, np.radians(zero_j))
+    # j=arctos_arm.ik(T)
+    # arctos_arm.move_to_angles(j)
+    print(f"zero joint pose: {arctos_arm.T2Pose(T)}")
 
     # there must be a delay here right after sieal is initialized
     sleep(1)  # don't remove this line!!!
     controller.enable()  # enable the robot arm
     sleep(1)
     # calibration
-    # smallRobotArm.calibrate()
-    # smallRobotArm.conn._event_ok2send.clear()
+    # arctos_arm.calibrate()
+    # arctos_arm.conn._event_ok2send.clear()
     # print("[DEBUG] Waiting for ack...")
     # sleep(2)
 
-    # T = smallRobotArm.fk(smallRobotArm.robot_rest_angles)
-    # print(f"rest pose: {smallRobotArm.T2Pose(T)}")
+    # T = arctos_arm.fk(arctos_arm.robot_rest_angles)
+    # print(f"rest pose: {arctos_arm.T2Pose(T)}")
 
 
     # we use ntu example: orientation with euler FIXED angles
@@ -96,14 +97,14 @@ def main() -> None:
     ]
 
     # new_T_dc = controller.compute_approach_pose(T_dc.A, approach_vec_cup=[0,1,0], offset=50)
-    # new_p_dc = smallRobotArm.T2Pose(new_T_dc)
-    # T_approach = smallRobotArm.convert_p_dc_to_T06(new_p_dc)
-    # j = smallRobotArm.ik(T_approach)
+    # new_p_dc = arctos_arm.T2Pose(new_T_dc)
+    # T_approach = arctos_arm.convert_p_dc_to_T06(new_p_dc)
+    # j = arctos_arm.ik(T_approach)
     # controller.move_to_angles(j)
     # input("approach pose. Press Enter to continue...")
 
-    T_06_at_0s = smallRobotArm.convert_p_dc_to_T06(p_dc)
-    j = smallRobotArm.ik(T_06_at_0s)
+    T_06_at_0s = arctos_arm.convert_p_dc_to_T06(p_dc)
+    j = arctos_arm.ik(T_06_at_0s)
     controller.move_to_angles(j)
 
     input("Press Enter to continue...")
@@ -116,8 +117,8 @@ def main() -> None:
         # col 0 are time data
         _, *p = pose
         # fixed angles according to NTU course
-        T_06 = smallRobotArm.convert_p_dc_to_T06(p)
-        joint_path[i, 1:7] = smallRobotArm.ik(T_06)
+        T_06 = arctos_arm.convert_p_dc_to_T06(p)
+        joint_path[i, 1:7] = arctos_arm.ik(T_06)
 
     # display easily readable ik resutls on the screen
     J = pd.DataFrame(joint_path, columns=["ti", "q1", "q2", "q3", "q4", "q5", "q6"])
@@ -150,7 +151,7 @@ def main() -> None:
             Xx[col] = splines[col](dt)
         # ask arduino to run goTractory(Xx)
         cmd =   "header": "m", "joint_angle": Xx, "ack": False}
-        smallRobotArm.conn.send2Arduino(cmd)
+        arctos_arm.conn.send2Arduino(cmd)
         # must be a delay here. ack takes too long causing discontinued arm movement.
         sleep(1 / 100)
     """
@@ -160,7 +161,7 @@ def main() -> None:
         dt = curr_time - start_time
         # print('Time elasped:{time:.4f}'.format(time=dt))
 
-        for col in range(smallRobotArm.dof):
+        for col in range(arctos_arm.dof):
             if dt >= ts[0] and dt <= ts[0] + 0.5:
                 Xx[col] = js[0, col] + polynom.eq1(dt, v[0, col], a[0, col])
             elif dt > ts[0] + 0.5 and dt <= ts[1] - 0.25:

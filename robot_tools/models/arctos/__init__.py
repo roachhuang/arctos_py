@@ -9,10 +9,10 @@ from .hardware_interface import ArctosCanHardwareInterface
 from .profile import ARCTOS_6DOF_SPEC, ArctosAxisSpec, ArctosSpec
 
 def __getattr__(name):
-    if name == "SmallRbtArm":
-        from .model import SmallRbtArm
+    if name == "ArctosArm":
+        from .model import ArctosArm
 
-        return SmallRbtArm
+        return ArctosArm
     if name == "default_flange_to_tcp":
         from .tooling import default_flange_to_tcp
 
@@ -24,7 +24,7 @@ __all__ = [
     "ArctosAxisSpec",
     "ArctosCanHardwareInterface",
     "ArctosSpec",
-    "SmallRbtArm",
+    "ArctosArm",
     "axis_degrees_to_motor_revolutions",
     "axis_degrees_to_steps",
     "axis_steps_to_degrees",

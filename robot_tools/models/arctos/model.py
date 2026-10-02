@@ -1,5 +1,5 @@
 """Arctos robot model exports."""
 
-from robot_tools.kinematics.robotarm_class import SmallRbtArm
+from robot_tools.kinematics.robotarm_class import ArctosArm
 
-__all__ = ["SmallRbtArm"]
+__all__ = ["ArctosArm"]

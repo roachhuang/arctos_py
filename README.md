@@ -193,7 +193,7 @@ print(steps)
 
 Recommended migration order:
 
-1. Replace small arm DH constants in `robot_tools/kinematics/std_dh_table.py` with Arctos geometry.
+1. Replace small arm DH constants in `robot_tools/kinematics/mdh_table.py` with Arctos geometry.
 2. Move hardcoded limits/rest poses from `robot_tools/kinematics/robotarm_class.py` and `robot_tools/control/base.py` to a selected robot profile.
 3. Swap Arduino serial protocol (`robot_tools/serial/serial_class.py`) for your Arctos hardware transport (CAN/driver stack).
 
