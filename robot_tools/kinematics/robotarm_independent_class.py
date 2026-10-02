@@ -6,6 +6,8 @@ from spatialmath import SE3
 # from scipy.interpolate import CubicSpline
 import matplotlib.pyplot as plt
 
+from .mdh_table import mdh_transform
+
 # robot arm independent, inherited by robot arm dependent classes.
 class RobotArm(ABC):
     def __init__(self):
@@ -69,28 +71,15 @@ class RobotArm(ABC):
         T = SE3(x, y, z) * SE3.Eul(alpha, beta, gamma, unit=unit)
         return T.A
 
-    def get_t_0n(self, q, i_th_frame):
-        # Compute transformation matrices T_0^i for each joint
+    def get_t_0n(self, q, i_th_frame: int) -> ndarray:
+        """T_0^n from the modified-DH table (rows: alpha_{i-1}, a_{i-1}, d_i, theta offset_i).
+
+        q is in the official (DH) joint convention, not the ROS/URDF one; see mdh_table.ros_to_official_q.
+        """
         T = np.eye(4)
-        # T_list = [T.copy()]  # T_0^0 = I
-
         for i in range(i_th_frame):
-            alpha, a, d = self.dhTbl[i]
-            theta = q[i] + self.th_offsets[i]  # Add offset
-
-            # Standard DH transformation matrix
-            ct, st = np.cos(theta), np.sin(theta)
-            ca, sa = np.cos(alpha), np.sin(alpha)
-
-            Ti = np.array([
-                [ct, -st*ca, st*sa, a*ct],
-                [st, ct*ca, -ct*sa, a*st],
-                [0, sa, ca, d],
-                [0, 0, 0, 1]
-            ])
-
-            T = T @ Ti
-            # T_list.append(T.copy())  # T_0^(i+1)
+            alpha, a, d, offset = self.dhTbl[i]
+            T = T @ mdh_transform(alpha, a, d, q[i] + offset + self.th_offsets[i])
         return T
 
     # interface

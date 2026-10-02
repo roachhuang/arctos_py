@@ -2,20 +2,48 @@ import unittest
 import numpy as np
 from robot_tools.kinematics.transforms import TransformationUtils
 from robot_tools.kinematics.joint_limits import JointLimits
-from robot_tools.kinematics.robotarm_class import SmallRbtArm
+from robot_tools.kinematics.robotarm_class import ArctosArm
+from robot_tools.kinematics.mdh_table import mdh_fk, mdh_params
+from robot_tools.kinematics.urdf_chain import forward_kinematics, geometric_jacobian
 
 class TestKinematics(unittest.TestCase):
     def setUp(self):
-        # Create a simple DH table for testing
-        self.dh_table = np.array([
-            [0, 100, 50],  # Joint 1
-            [np.pi/2, 0, 0],  # Joint 2
-            [0, 100, 0],  # Joint 3
-            [np.pi/2, 0, 100],  # Joint 4
-            [-np.pi/2, 0, 0],  # Joint 5
-            [0, 0, 50]  # Joint 6
-        ])
-        self.robot = SmallRbtArm(self.dh_table)
+        self.dh_table = mdh_params
+        self.robot = ArctosArm(self.dh_table)
+
+    def test_get_t_0n_matches_mdh_fk(self):
+        """get_t_0n must follow the 4-column modified-DH table."""
+        q = np.array([0.3, -0.4, 0.5, 0.6, -0.7, 0.8])
+        np.testing.assert_allclose(self.robot.get_t_0n(q, 6), mdh_fk(q), atol=1e-9)
+
+    def test_poe_fk_and_jacobian_match_urdf_chain(self):
+        """ArctosArm runs on PoE; urdf_chain (per-link transforms) is the independent reference."""
+        rng = np.random.default_rng(5)
+        self.robot.th_offsets = np.array([0.1, -0.2, 0.3, 0.4, -0.5, 0.6])
+        for q in rng.uniform(-1.5, 1.5, (50, 6)):
+            T_f = forward_kinematics(
+                self.robot.urdf_joint_origins_mm, self.robot.urdf_joint_axes, q, self.robot.th_offsets
+            )
+            np.testing.assert_allclose(self.robot.fk_flange(q), T_f, atol=1e-9)
+            np.testing.assert_allclose(self.robot.fk(q), T_f @ self.robot.T_flange_to_tcp, atol=1e-9)
+            for point in ("tcp", "flange"):
+                for frame in ("base", "body"):
+                    J_ref = geometric_jacobian(
+                        self.robot.urdf_joint_origins_mm, self.robot.urdf_joint_axes, q,
+                        self.robot.th_offsets, T_flange_to_tcp=self.robot.T_flange_to_tcp,
+                        frame=frame, point=point,
+                    )
+                    np.testing.assert_allclose(
+                        self.robot.compute_jacobian(q, frame=frame, point=point), J_ref, atol=1e-9
+                    )
+
+    def test_poe_model_follows_tool_change(self):
+        q = np.array([0.3, -0.4, 0.5, 0.6, -0.7, 0.8])
+        T_tool = np.eye(4)
+        T_tool[:3, 3] = [5.0, -40.0, 12.0]
+        self.robot.fk(q)  # populate the cache with the default tool
+        self.robot.set_tool_transform(T_tool)
+        np.testing.assert_allclose(self.robot.fk(q), self.robot.fk_flange(q) @ T_tool, atol=1e-9)
 
     def test_joint_limits(self):
         """Test joint limit handling"""

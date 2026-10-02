@@ -1,10 +1,10 @@
-"""Small Robot Arm Kinematics Module
+"""Arctos Arm Kinematics Module
 
-This module implements the forward and inverse kinematics for the small robot arm
-based on the standard Denavit-Hartenberg parameters.
+This module implements the forward and inverse kinematics for the Arctos arm
+based on the URDF joint chain (see poe.py).
 
 Classes:
-    SmallRbtArm: Kinematics implementation for the specific robot arm
+    ArctosArm: Kinematics implementation for the Arctos arm
 """
 
 import numpy as np
@@ -13,14 +13,23 @@ from spatialmath import SE3
 
 from robot_tools.models.arctos.profile import ARCTOS_6DOF_SPEC
 from .numerical_ik import solve_bounded_ik
+from .poe import (
+    TCP_TOOL_LENGTH_MM,
+    URDF_JOINT_AXES,
+    URDF_JOINT_ORIGINS_MM,
+    body_screws,
+    fk_body,
+    home_pose_from_urdf,
+    jacobian_geometric,
+    space_screws_from_urdf,
+)
 from .robotarm_independent_class import RobotArm
 from .tooling import default_flange_to_tcp
-from .urdf_chain import forward_kinematics, geometric_jacobian
 
-class SmallRbtArm(RobotArm):
-    """Small Robot Arm kinematics implementation.
+class ArctosArm(RobotArm):
+    """Arctos 6-DOF arm kinematics implementation.
 
-    This class implements the specific kinematics for the small robot arm,
+    This class implements the specific kinematics for the Arctos arm,
     including forward and inverse kinematics, joint limits, and coordinate
     transformations between different reference frames.
 
@@ -34,11 +43,12 @@ class SmallRbtArm(RobotArm):
         T_w0_inv (ndarray): Inverse transformation from world to robot base frame
         T_6c_inv (ndarray): Inverse transformation from joint 6 to cup/tool frame
     """
-    def __init__(self, std_dh_tbl: ndarray):
-        """Initialize the small robot arm with DH parameters.
+    def __init__(self, mdh_tbl: ndarray):
+        """Initialize the Arctos arm with DH parameters.
 
         Args:
-            std_dh_tbl (ndarray): Standard DH parameters table
+            mdh_tbl (ndarray): modified-DH table, rows [alpha_{i-1}, a_{i-1}, d_i, theta_offset_i]; kept for
+                get_t_0n, runtime FK/IK uses the URDF chain
          //设置电机1/电机4/电机6初始状态为非0状态 免于使用负数参数
         //例如:底盘一轴电机初始步进值为10000 moveTO(0)顺转90度 moveTO(10000)归位  moveTO(20000) 逆转90度
 
@@ -52,7 +62,7 @@ class SmallRbtArm(RobotArm):
 
         """
         super().__init__()
-        self.dhTbl = std_dh_tbl
+        self.dhTbl = mdh_tbl
         self.dof=6
         # Arctos limits and offsets from profile + official DH table.
         self.min_qlimits_deg = tuple(float(lim[0]) for lim in ARCTOS_6DOF_SPEC.joint_limits_deg)
@@ -62,30 +72,11 @@ class SmallRbtArm(RobotArm):
         self.th_offsets = np.zeros(self.dof, dtype=float)
         # self.controller = None
 
-        # Exact 6R chain from arctos_description/urdf/arctos.urdf.
+        # Exact 6R chain from ros2_ws arctos_description/urdf/arctos.urdf.xacro; single
+        # source of truth lives in poe.py. Copied so per-instance edits stay local.
         # Units: mm for origins, unit vectors for axes in each joint frame.
-        self.urdf_joint_origins_mm = np.array(
-            [
-                [0.0, 0.0, 112.6],        # X_joint
-                [0.0, -20.356, 175.0],    # Y_joint
-                [0.0, 1.365, 261.035],    # Z_joint
-                [0.0, -138.81, 21.7651],  # A_joint
-                [0.0, -125.43, -1.84],    # B_joint
-                [0.0, -39.8, 0.0],        # C_joint
-            ],
-            dtype=float,
-        )
-        self.urdf_joint_axes = np.array(
-            [
-                [0.0, 0.0, 1.0],   # X_joint
-                [1.0, 0.0, 0.0],   # Y_joint
-                [1.0, 0.0, 0.0],   # Z_joint
-                [0.0, 1.0, 0.0],   # A_joint
-                [-1.0, 0.0, 0.0],  # B_joint
-                [0.0, 1.0, 0.0],   # C_joint
-            ],
-            dtype=float,
-        )
+        self.urdf_joint_origins_mm = URDF_JOINT_ORIGINS_MM.copy()
+        self.urdf_joint_axes = URDF_JOINT_AXES.copy()
 
         self.T_wd = np.eye(4)
         # robot_base_height = 287.87
@@ -94,10 +85,10 @@ class SmallRbtArm(RobotArm):
         self.T_w0_inv = np.linalg.inv(T_w0)
 
         # Default TCP is the physical gripper-center point, 65 mm ahead of the flange.
-        tool_length = 65.0
-        self.T_flange_to_tcp = default_flange_to_tcp(tool_length=tool_length)
+        self.T_flange_to_tcp = default_flange_to_tcp(tool_length=TCP_TOOL_LENGTH_MM)
         self.T_6c_inv = np.linalg.inv(self.T_flange_to_tcp)
         self._last_ik_solution = np.zeros(self.dof)
+        self._poe_cache: dict[str, tuple[bytes, ndarray, ndarray]] = {}
         self.T_dh_to_urdf = np.eye(4)
         self.T_urdf_to_dh = np.eye(4)
 
@@ -108,7 +99,7 @@ class SmallRbtArm(RobotArm):
 
         # 4x4 transformation matrix from end-effector frame to cup frame
         # tool frame. this is for generating T_6E (end-effector/gripper to {6})
-        # t_6E = smallRobotArm.pose2T([0.0, 0.0, 50.0, 180.0, -90.0, 0.0])
+        # t_6E = arctos_arm.pose2T([0.0, 0.0, 50.0, 180.0, -90.0, 0.0])
         # hand made T_6E: gripper's len + x:180,y:-90, z:0. see their coordiation system.
 
     def inertia(self, q):
@@ -134,9 +125,29 @@ class SmallRbtArm(RobotArm):
         """Map a base-frame TCP pose to the corresponding flange pose."""
         return np.asarray(T_base_tcp, dtype=float) @ self.T_6c_inv
 
+    def _poe_model(self, point: str) -> tuple[ndarray, ndarray]:
+        """Body-frame PoE (M, B_list) for the flange or the active TCP, rebuilt if the chain or tool changes."""
+        if point not in {"tcp", "flange"}:
+            raise ValueError("point must be 'tcp' or 'flange'")
+        key = (
+            self.urdf_joint_origins_mm.tobytes()
+            + self.urdf_joint_axes.tobytes()
+            + (self.T_flange_to_tcp.tobytes() if point == "tcp" else b"")
+        )
+        cached = self._poe_cache.get(point)
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        S = space_screws_from_urdf(self.urdf_joint_origins_mm, self.urdf_joint_axes)
+        M = home_pose_from_urdf(
+            self.urdf_joint_origins_mm, self.T_flange_to_tcp if point == "tcp" else np.eye(4)
+        )
+        B = body_screws(S, M)
+        self._poe_cache[point] = (key, M, B)
+        return M, B
+
     def get_flange_pose(self, q)->ndarray:
-        """Return the base-frame flange pose from the URDF joint chain."""
-        return forward_kinematics(self.urdf_joint_origins_mm, self.urdf_joint_axes, q, self.th_offsets)
+        """Return the base-frame flange pose (product of exponentials, see poe.py)."""
+        return self._fk_flange_model(q)
 
     def get_tcp_pose(self, q)->ndarray:
         """Return the base-frame TCP pose for the active tool transform."""
@@ -153,15 +164,8 @@ class SmallRbtArm(RobotArm):
         Returns:
             6xN Jacobian matrix
         """
-        return geometric_jacobian(
-            self.urdf_joint_origins_mm,
-            self.urdf_joint_axes,
-            q,
-            self.th_offsets,
-            T_flange_to_tcp=self.T_flange_to_tcp,
-            frame=frame,
-            point=point,
-        )
+        M, B = self._poe_model(point)
+        return jacobian_geometric(np.asarray(q, dtype=float) + self.th_offsets, M, B, frame=frame)
 
     def jacob0(self, q)->ndarray:
         """Compatibility wrapper for the base-frame Jacobian at the active TCP."""
@@ -254,17 +258,10 @@ class SmallRbtArm(RobotArm):
         """Compatibility wrapper: return the active TCP pose."""
         return self.fk_tcp(q_rad)
 
-    def new_fk(self, q_rad: tuple) -> ndarray:
-        """Backward-compatible alias for TCP-frame forward kinematics."""
-        return self.fk_tcp(q_rad)
-
-    def _fk_dh_model(self, q_rad: ndarray) -> ndarray:
-        """Backward-compatible entrypoint: runtime model uses URDF chain."""
-        return self._fk_flange_model(q_rad)
-
     def _fk_flange_model(self, q_rad: ndarray) -> ndarray:
-        """Forward kinematics from the exact URDF joint origins/axes to the flange."""
-        return forward_kinematics(self.urdf_joint_origins_mm, self.urdf_joint_axes, q_rad, self.th_offsets)
+        """Product-of-exponentials FK from the exact URDF joint origins/axes to the flange."""
+        M, B = self._poe_model("flange")
+        return fk_body(np.asarray(q_rad, dtype=float) + self.th_offsets, M, B)
 
         # # print('t: ', np.around(T, 2))
         # Xfk = np.zeros((6,), dtype=np.float64)

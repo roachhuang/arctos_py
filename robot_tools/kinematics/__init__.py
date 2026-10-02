@@ -4,8 +4,8 @@ Kinematics Module for Small Robot Arm
 This module provides forward and inverse kinematics for the robot arm.
 """
 
-from .robotarm_class import SmallRbtArm
-from .std_dh_table import (
+from .robotarm_class import ArctosArm
+from .mdh_table import (
     THETA_OFFSETS_RAD,
     OFFICIAL_DH_ALPHA_RAD,
     OFFICIAL_DH_A_MM,
@@ -15,6 +15,8 @@ from .std_dh_table import (
     ROS_TO_OFFICIAL_OFFSET_RAD,
     OFFICIAL_BASE_TO_ROS,
     OFFICIAL_TOOL_TO_ROS,
+    mdh_tbl,
+    mdh_params,
     std_dh_tbl,
     std_dh_params,
     DH_TO_URDF_TOOL,
@@ -22,8 +24,10 @@ from .std_dh_table import (
 )
 
 __all__ = [
-    'SmallRbtArm',
-    'std_dh_table',
+    'ArctosArm',
+    'mdh_tbl',
+    'mdh_params',
+    'std_dh_tbl',
     'std_dh_params',
     'THETA_OFFSETS_RAD',
     'OFFICIAL_DH_ALPHA_RAD',
