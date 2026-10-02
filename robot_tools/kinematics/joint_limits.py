@@ -1,5 +1,4 @@
 from typing import Tuple, List
-import numpy as np
 
 class JointLimits:
     """Class for handling robot joint limits and angle constraints."""
@@ -37,19 +36,3 @@ class JointLimits:
             max(min(a, max_val), min_val)
             for a, max_val, min_val in zip(angles, self.max_limits, self.min_limits)
         ]
-
-    def apply_offsets(self, angles: List[float], to_radians: bool = True) -> List[float]:
-        """
-        Apply joint angle offsets.
-
-        Args:
-            angles: List of joint angles
-            to_radians: If True, converts result to radians
-
-        Returns:
-            List of angles with offsets applied
-        """
-        result = [a + o for a, o in zip(angles, self.offsets)]
-        if to_radians:
-            return [np.deg2rad(a) for a in result]
-        return result

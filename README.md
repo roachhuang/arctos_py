@@ -119,7 +119,6 @@ python pick_n_place.py
   - `serial/`: Communication with Arduino
   - `trajectory/`: Path planning and interpolation
   - `misc/`: Helper functions and utilities
-- `examples/`: Example scripts demonstrating specific features
 - `test/`: Test scripts and utilities
 - `firmware/`: Arduino firmware for motor control
 

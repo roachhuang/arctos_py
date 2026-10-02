@@ -40,24 +40,3 @@ class TransformationUtils:
         unit = "deg" if degrees else "rad"
         T = SE3(x, y, z) * SE3.Eul(alpha, beta, gamma, unit=unit)
         return T.A
-
-    @staticmethod
-    def dh_transform(theta: float, alpha: float, a: float, d: float) -> ndarray:
-        """
-        Creates a DH transformation matrix using standard DH parameters.
-
-        Args:
-            theta: Joint angle in radians
-            alpha: Link twist angle in radians
-            a: Link length
-            d: Link offset
-
-        Returns:
-            4x4 transformation matrix
-        """
-        return np.array([
-            [np.cos(theta), -np.sin(theta) * np.cos(alpha), np.sin(theta) * np.sin(alpha), a * np.cos(theta)],
-            [np.sin(theta), np.cos(theta) * np.cos(alpha), -np.cos(theta) * np.sin(alpha), a * np.sin(theta)],
-            [0, np.sin(alpha), np.cos(alpha), d],
-            [0, 0, 0, 1]
-        ], dtype=np.float64)
